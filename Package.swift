@@ -14,7 +14,7 @@ let package = Package(
                 "DroppinBombs.swift", "GameControllerWrapper.swift", "GameScene.swift",
                 "GamesViewController.swift", "PaddleMoves.swift", "PausedLogic.swift",
                 "Rush_or_RiskApp.swift", "AudioManager.swift", "EffectsCoordinator.swift",
-                "InputController.swift"
+                "InputController.swift", "ArcadeGameCenter.swift", "RushRisk.entitlements"
             ],
             sources: [
                 "GameSession.swift", "GameDifficulty.swift", "LevelDefinition.swift", "HazardSystem.swift", "ChallengeDirector.swift", "AudioLifecycle.swift",

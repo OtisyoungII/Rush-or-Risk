@@ -31,6 +31,7 @@ final class HighScoreStore {
     }
     var personalBest: Int { scores.first?.score ?? 0 }
     @discardableResult func record(_ score: RunScore) -> Bool {
+        guard !scores.contains(where: { $0.id == score.id }) else { return false }
         let isNewBest = score.score > personalBest
         let updated = Array((scores + [score]).sorted { $0.score > $1.score }.prefix(10))
         defaults.set(try? JSONEncoder().encode(updated), forKey: key)

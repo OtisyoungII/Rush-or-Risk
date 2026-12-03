@@ -2,6 +2,47 @@ import XCTest
 @testable import RushRiskCore
 
 final class GameSessionTests: XCTestCase {
+    func testCampaignRejectsSkippedAndRepeatedStagesAndEndsOnGameOver() {
+        var campaign = CampaignScore()
+        let first = RunScore(score: 280, level: 1, highestCombo: 10, date: .now)
+        let second = RunScore(score: 40, level: 2, highestCombo: 4, date: .now)
+        XCTAssertFalse(campaign.record(second, phase: .levelComplete))
+        XCTAssertFalse(campaign.record(first, phase: .paused))
+        XCTAssertTrue(campaign.record(first, phase: .levelComplete))
+        XCTAssertFalse(campaign.record(first, phase: .levelComplete))
+        XCTAssertTrue(campaign.record(second, phase: .gameOver))
+        XCTAssertEqual(campaign.total, 320)
+        XCTAssertTrue(campaign.finished)
+        XCTAssertFalse(campaign.record(second, phase: .gameOver))
+    }
+
+    func testCampaignCompletesAfterTwentiethStageAndUsesEachStageTotalOnce() {
+        var campaign = CampaignScore()
+        for level in 1...20 {
+            let result = RunScore(score: level * 100, level: level, highestCombo: 1, date: .now)
+            XCTAssertTrue(campaign.record(result, phase: .levelComplete))
+            XCTAssertFalse(campaign.record(result, phase: .levelComplete))
+            XCTAssertEqual(campaign.finished, level == 20)
+        }
+        XCTAssertEqual(campaign.total, 21_000)
+    }
+    func testRunIdentitySurvivesPauseAndDeduplicatesPersistentScore() throws {
+        let suite = "RushRiskRunIdentity.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = GameSession(mode: .endless)
+        session.start()
+        let firstRun = session.runID
+        XCTAssertTrue(session.pause())
+        XCTAssertTrue(session.resume())
+        XCTAssertEqual(session.runID, firstRun)
+        let score = RunScore(id: firstRun, score: 200, level: 20, highestCombo: 8, date: .now)
+        XCTAssertTrue(HighScoreStore(defaults: defaults).record(score))
+        XCTAssertFalse(HighScoreStore(defaults: defaults).record(score))
+        XCTAssertEqual(HighScoreStore(defaults: defaults).scores, [score])
+        session.restart()
+        XCTAssertNotEqual(session.runID, firstRun)
+    }
     func testLivesNeverDropBelowZeroAndGameEndsExactlyOnce() {
         let session = GameSession()
         session.start()

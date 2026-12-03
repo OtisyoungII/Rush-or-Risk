@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var highestUnlocked = ProgressStore().highestUnlockedLevel
     @State private var endlessUnlocked = ProgressStore().endlessUnlocked
 
@@ -40,9 +41,13 @@ struct ContentView: View {
                 let settings = SettingsStore().value
                 AudioManager.shared.apply(settings)
                 AudioManager.shared.startMusic(.menu)
+                ArcadeGameCenter.shared.authenticate()
             }
         }
         .preferredColorScheme(.dark)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { ArcadeGameCenter.shared.sync() }
+        }
     }
 
     private var menuBranding: some View {
@@ -55,6 +60,9 @@ struct ContentView: View {
     private var menuActions: some View {
         VStack(spacing: 10) {
             FullScreenGameLink(mode: .level(highestUnlocked)) { Text("PLAY") }.menuButton(primary: true)
+            if highestUnlocked > 1 {
+                FullScreenGameLink(mode: .level(1)) { Text("START CAMPAIGN") }.menuButton()
+            }
             NavigationLink("LEVEL SELECT", destination: LevelSelectView(highestUnlocked: highestUnlocked)).menuButton()
             if endlessUnlocked {
                 FullScreenGameLink(mode: .endless) { Text("ENDLESS MODE") }.menuButton()
@@ -62,6 +70,8 @@ struct ContentView: View {
                 Label("ENDLESS — COMPLETE LEVEL 20", systemImage: "lock.fill").menuButton(disabled: true)
             }
             NavigationLink("HIGH SCORES", destination: HighScoresView()).menuButton()
+            Button("LEADERBOARDS") { ArcadeGameCenter.shared.open(.leaderboards) }.menuButton()
+            Button("ACHIEVEMENTS") { ArcadeGameCenter.shared.open(.achievements) }.menuButton()
             NavigationLink("SETTINGS", destination: SettingsView()).menuButton()
         }
     }

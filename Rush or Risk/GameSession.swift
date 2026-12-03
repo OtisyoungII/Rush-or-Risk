@@ -4,6 +4,25 @@ enum GamePhase: Equatable { case ready, playing, paused, levelComplete, gameOver
 enum RecordOutcome { case caught, missed }
 enum PowerUpEvent: Equatable { case shieldEarned, shieldConsumed, slowMotionEarned }
 
+struct CampaignScore {
+    let id = UUID()
+    private(set) var total = 0
+    private(set) var finished = false
+    private var expectedStage = 1
+    private var stageRuns: Set<UUID> = []
+
+    @discardableResult
+    mutating func record(_ result: RunScore, phase: GamePhase) -> Bool {
+        guard !finished, result.level == expectedStage, result.score >= 0,
+              phase == .levelComplete || phase == .gameOver,
+              stageRuns.insert(result.id).inserted else { return false }
+        total += result.score
+        finished = phase == .gameOver || expectedStage == LevelDefinition.all.count
+        expectedStage += 1
+        return true
+    }
+}
+
 struct GameSnapshot: Equatable {
     let phase: GamePhase
     let score: Int
@@ -16,6 +35,7 @@ struct GameSnapshot: Equatable {
 }
 
 final class GameSession {
+    private(set) var runID = UUID()
     private(set) var phase: GamePhase = .ready
     private(set) var lives: Int
     private(set) var elapsedTime: TimeInterval = 0
@@ -119,6 +139,7 @@ final class GameSession {
     }
 
     func restart() {
+        runID = UUID()
         phase = .playing
         lives = maximumLives
         elapsedTime = 0

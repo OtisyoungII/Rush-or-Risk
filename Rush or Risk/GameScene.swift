@@ -28,6 +28,13 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private var birdDidInteract = false
     private var birdDisplayScale: CGFloat = 1
     private var carriedRecordID: UUID?
+    private var rankedPlayer: String?
+    var onGameOverChanged: ((Bool) -> Void)?
+    var onStageResult: ((RunScore, GamePhase) -> Int?)?
+    var onStageRestart: (() -> Void)?
+    private var campaignTotal: Int?
+    private var caughtDuringWind = false
+    private var caughtDuringQuake = false
     private var earthquakeCountdown: TimeInterval = 15
     private var earthquakeEvent: EarthquakeEvent?
     private var earthquakeElapsed: TimeInterval = 0
@@ -107,6 +114,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         effects = EffectsCoordinator(scene: self, reducedMotion: settings.reducedMotion || UIAccessibility.isReduceMotionEnabled)
         configureInput()
         session.start()
+        rankedPlayer = ArcadeGameCenter.shared.playerID
         refreshHUD()
         showLevelIntro()
         AudioManager.shared.apply(settings)
@@ -363,6 +371,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             windWarningRemaining -= deltaTime
             if windWarningRemaining <= 0, let event = windEvent {
                 windActiveRemaining = event.activeDuration
+                caughtDuringWind = false
                 hazardLabel.text = event.direction == .left ? "WIND  ←" : "WIND  →"
                 hazardLabel.fontColor = .white
             }
@@ -371,6 +380,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         if windActiveRemaining > 0 {
             windActiveRemaining -= deltaTime
             if windActiveRemaining <= 0 {
+                if caughtDuringWind { earn(.stormSurvivor) }
                 windEvent = nil; hazardLabel.isHidden = true
                 windCountdown = WindHazardDirector.interval(level: session.level.id)
                 challengeDirector.finish(.wind, arenaWidth: Double(playableRect.width))
@@ -452,6 +462,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
 
     private func releaseCarriedRecord(_ record: SKSpriteNode) {
         carriedRecordID = nil; record.userData?["carried"] = false
+        record.userData?["wasReleasedByBird"] = true
         record.userData?["releaseGrace"] = BirdCarryPolicy.releaseSlowDuration
         record.zPosition = CGFloat(BirdCarryPolicy.normalRecordZPosition)
         record.childNode(withName: "carryHalo")?.removeFromParent()
@@ -474,7 +485,10 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         guard !deterministicSmokeMode, let available = EarthquakeDirector.event(level: session.level.id) else { return }
         if earthquakeWarningRemaining > 0 {
             earthquakeWarningRemaining -= deltaTime
-            if earthquakeWarningRemaining <= 0 { earthquakeEvent = available; earthquakeElapsed = 0; hazardLabel.text = "EARTHQUAKE!" }
+            if earthquakeWarningRemaining <= 0 {
+                earthquakeEvent = available; earthquakeElapsed = 0; hazardLabel.text = "EARTHQUAKE!"
+                caughtDuringQuake = false
+            }
             return
         }
         if let event = earthquakeEvent {
@@ -485,6 +499,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
             movePaddle(to: paddle.position.x + catcherDelta)
             previousQuakeOffset = offset
             if earthquakeElapsed >= event.activeDuration {
+                if caughtDuringQuake { earn(.earthquakeSurvivor) }
                 backdrop.position.x = frame.midX; previousQuakeOffset = 0; earthquakeEvent = nil; hazardLabel.isHidden = true
                 earthquakeCountdown = EarthquakeDirector.interval(level: session.level.id)
                 challengeDirector.finish(.earthquake, arenaWidth: Double(playableRect.width))
@@ -561,6 +576,11 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         activeRecords.removeValue(forKey: id); record.removeAllActions()
         switch outcome {
         case .caught:
+            if session.caughtCount == 1 { earn(.firstRecord) }
+            if session.streak == 24 { earn(.comboMaster) }
+            if record.userData?["wasReleasedByBird"] as? Bool == true { earn(.birdSurvivor) }
+            if windActiveRemaining > 0 { caughtDuringWind = true }
+            if earthquakeEvent != nil { caughtDuringQuake = true }
             setCharacterState(session.streak >= 4 ? .frustrated : .reactingToCatch)
             if !birdNode.isHidden, hypot(record.position.x - birdNode.position.x, record.position.y - birdNode.position.y) < playableRect.width * 0.22 {
                 birdNode.run(.sequence([.rotate(toAngle: 0.18, duration: 0.08), .rotate(toAngle: 0, duration: 0.12)]), withKey: "catchReaction")
@@ -607,7 +627,11 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private func togglePause() { session.phase == .paused ? resumeGame() : pauseGame() }
 
     func restartGame() {
+        onStageRestart?()
+        campaignTotal = nil
+        onGameOverChanged?(false)
         clearRecords(); session.restart(); spawnDirector.reset(); spawnAccumulator = 0; spawnTimeline = 0; previousUpdateTime = nil; introRemaining = 1.1
+        rankedPlayer = ArcadeGameCenter.shared.playerID
         windDirector = WindHazardDirector(seed: UInt64(mode.levelNumber) &* 0xA11C_E5ED)
         windEvent = nil; windCountdown = 6; windWarningRemaining = 0; windActiveRemaining = 0; hazardLabel.isHidden = true
         birdDirector = BirdDirector(seed: UInt64(mode.levelNumber) &* 0xB1AD_5EED)
@@ -627,6 +651,8 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private func presentLevelComplete() {
         guard overlay.children.isEmpty else { return }
         clearRecords(); pauseButton.isHidden = true; progressStore.complete(level: session.level.id)
+        if session.level.id == 10 { earn(.halfwayThere) }
+        if session.level.id == 20 { earn(.arcadeLegend) }
         recordResult(); AudioManager.shared.play(.levelComplete); effects.haptic(.success, enabled: settings.hapticsEnabled)
         let accuracy = Int((Double(session.caughtCount) / Double(max(1, session.caughtCount + session.missedCount))) * 100)
         let perfect = session.perfect ? " • PERFECT CLEAR" : ""
@@ -634,19 +660,29 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         var buttons = [("Replay Level", "restart"), ("Main Menu", "menu")]
         if session.level.id < 20 { buttons.insert(("Next Level", "next"), at: 0) }
         let title = session.level.id == 20 ? "FINAL MIX COMPLETE" : "LEVEL COMPLETE"
-        showOverlay(title: title, subtitle: "Score \(session.score) • Accuracy \(accuracy)%\(perfect)\(newBest)", buttons: buttons)
+        let campaign = campaignTotal.map { " • Campaign \($0)" } ?? ""
+        showOverlay(title: title, subtitle: "Score \(session.score) • Accuracy \(accuracy)%\(perfect)\(newBest)\(campaign)", buttons: buttons)
     }
 
     private func presentGameOver() {
         guard overlay.children.isEmpty else { return }
         clearRecords(); pauseButton.isHidden = true; recordResult(); AudioManager.shared.play(.gameOver)
         let newBest = isNewPersonalBest ? " • NEW HIGH SCORE" : ""
-        showOverlay(title: "GAME OVER", subtitle: "Score \(session.score) • Best Combo \(session.highestCombo)\(newBest)", buttons: [("Retry", "restart"), ("Main Menu", "menu")])
+        let campaign = campaignTotal.map { " • Campaign \($0)" } ?? ""
+        showOverlay(title: "GAME OVER", subtitle: "Score \(session.score) • Best Combo \(session.highestCombo)\(newBest)\(campaign)", buttons: [("Retry", "restart"), ("Main Menu", "menu")])
+        onGameOverChanged?(true)
     }
 
     private func recordResult() {
         guard !recordedResult else { return }; recordedResult = true
-        isNewPersonalBest = highScoreStore.record(.init(score: session.score, level: session.level.id, highestCombo: session.highestCombo, date: .now))
+        let score = RunScore(id: session.runID, score: session.score, level: session.level.id, highestCombo: session.highestCombo, date: .now)
+        isNewPersonalBest = highScoreStore.record(score)
+        campaignTotal = onStageResult?(score, session.phase)
+        ArcadeGameCenter.shared.record(score, mode: mode, player: rankedPlayer)
+    }
+
+    private func earn(_ achievement: ArcadeAchievement) {
+        ArcadeGameCenter.shared.earn(achievement, player: rankedPlayer)
     }
 
     private func showOverlay(title: String, subtitle: String, buttons: [(String, String)]) {

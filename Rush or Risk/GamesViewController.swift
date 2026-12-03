@@ -11,13 +11,20 @@ import SpriteKit
 class GameViewController: UIViewController {
 
     private let skView = SKView(frame: .zero)
+    private let gameCenterButtons = UIStackView()
     private var gameScene: GameScene
+    private var campaign: CampaignScore?
+    private var campaignPlayer: String?
     var onExit: (() -> Void)?
     private var previousPopGestureState: Bool?
 
     init(mode: GameMode = .level(1)) {
         self.gameScene = GameScene(size: CGSize(width: 844, height: 390), mode: mode)
         super.init(nibName: nil, bundle: nil)
+        if mode == .level(1) {
+            campaign = CampaignScore()
+            campaignPlayer = ArcadeGameCenter.shared.playerID
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -37,6 +44,7 @@ class GameViewController: UIViewController {
             skView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
 
+        configureGameCenterButtons()
         present(gameScene)
 
         NotificationCenter.default.addObserver(
@@ -55,6 +63,17 @@ class GameViewController: UIViewController {
 
     private func present(_ scene: GameScene) {
         gameScene = scene
+        gameCenterButtons.isHidden = true
+        scene.onGameOverChanged = { [weak self] visible in self?.gameCenterButtons.isHidden = !visible }
+        scene.onStageRestart = { [weak self] in self?.campaign = nil }
+        scene.onStageResult = { [weak self] score, phase in
+            guard let self, var campaign = self.campaign, campaign.record(score, phase: phase) else { return nil }
+            self.campaign = campaign
+            if campaign.finished {
+                ArcadeGameCenter.shared.recordCampaign(campaign, player: self.campaignPlayer)
+            }
+            return campaign.total
+        }
         scene.scaleMode = .resizeFill
         scene.onExit = { [weak self] in self?.onExit?() }
         scene.onNextLevel = { [weak self] level in
@@ -63,6 +82,26 @@ class GameViewController: UIViewController {
             self.present(next)
         }
         skView.presentScene(scene, transition: .crossFade(withDuration: 0.35))
+    }
+
+    private func configureGameCenterButtons() {
+        let leaderboards = UIButton(configuration: .filled(), primaryAction: UIAction(title: "Leaderboards") { _ in
+            ArcadeGameCenter.shared.open(.leaderboards)
+        })
+        let achievements = UIButton(configuration: .filled(), primaryAction: UIAction(title: "Achievements") { _ in
+            ArcadeGameCenter.shared.open(.achievements)
+        })
+        gameCenterButtons.spacing = 8
+        gameCenterButtons.translatesAutoresizingMaskIntoConstraints = false
+        for button in [leaderboards, achievements] {
+            gameCenterButtons.addArrangedSubview(button)
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        }
+        view.addSubview(gameCenterButtons)
+        NSLayoutConstraint.activate([
+            gameCenterButtons.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            gameCenterButtons.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -4)
+        ])
     }
 
     override func viewDidLayoutSubviews() {
