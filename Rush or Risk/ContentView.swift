@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ContentView: View {
+    @State private var gameCenterUnavailable = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var highestUnlocked = ProgressStore().highestUnlockedLevel
     @State private var endlessUnlocked = ProgressStore().endlessUnlocked
@@ -45,6 +46,11 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .alert("Game Center unavailable", isPresented: $gameCenterUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Sign in to Game Center in Settings. Your local scores are still available.")
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { ArcadeGameCenter.shared.sync() }
         }
@@ -71,6 +77,8 @@ struct ContentView: View {
             }
             NavigationLink("HIGH SCORES", destination: HighScoresView()).menuButton()
             NavigationLink("SETTINGS", destination: SettingsView()).menuButton()
+            Button("LEADERBOARDS") { gameCenterUnavailable = !ArcadeGameCenter.shared.show(.leaderboards) }.menuButton()
+            Button("ACHIEVEMENTS") { gameCenterUnavailable = !ArcadeGameCenter.shared.show(.achievements) }.menuButton()
         }
     }
 }

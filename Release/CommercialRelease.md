@@ -36,12 +36,18 @@ No hazard achievement for warnings, canceled events, or replayed callbacks. Trea
 
 ## Paid storefront draft
 
-- US base price USD 2.99 as a one-time paid download. Use Apple's generated regional equivalents for owner review in the pricing preview. Keep regional overrides empty unless approved.
+- Set the US base price to USD 3.99 as a one-time paid download, with no free edition, subscriptions, in-app purchases, or in-game advertising. Use Apple's generated regional equivalents in the pricing preview. Keep regional overrides empty unless approved. Existing purchasers retain full access after future price increases, which require owner approval.
+- Estimated proceeds before tax and adjustments are $3.3915 at 15% or $2.793 at 30%. Small Business Program enrollment remains unverified. Proposed first-month marketing ceiling is $100, with a target acquisition cost of $1.50 or less. No advertising campaign is scheduled.
+- Use native Apple Game Center. Dedicated AWS cost target is $0/month, with no Render dependencies.
 - Confirm the Paid Apps Agreement in Business → Agreements, banking and tax completion, Small Business Program status, and the legal seller identity. Confirm the displayed developer name and seller match the owner's OES branding before submission.
 - Confirm privacy disclosures for the final GameKit data flow, complete the current age-rating questionnaire, and prepare actual landscape screenshots from iPhone and iPad. Verify the bundled music at low volume on physical hardware and capture route and transition behavior.
 - Use native Game Center with zero incremental backend hosting in this design. Confirm the applicable Apple membership and commission terms on the account.
 
 ## Store description draft
+
+Primary category: Games → Arcade.
+
+Promotional text: Catch falling records, outsmart hazards, and chase your best score across 20 Detroit-inspired arcade levels and Endless Mode.
 
 Subtitle: Detroit Record-Catching Arcade
 
@@ -58,6 +64,19 @@ Catch falling records in a Detroit-inspired arcade game that keeps changing the 
 Start at Level 1 and see how far a single campaign can take you. Clear the final mix to unlock Endless Mode and chase an all-time or weekly best. Compete through Game Center or play on iPhone and iPad with local scores and progression.
 
 ## Physical acceptance
+
+### Offline metadata checks
+
+- Screenshot capture targets are native gameplay on a supported Dynamic Island iPhone and a 13-inch iPad. Capture opening gameplay, active power-ups, a bird carrying a record, level progression, and Game Center only after runtime verification. Existing icon art can be reused. Required final screenshots remain outstanding.
+- Prepare age-rating answers from the shipped game. Review stylized arcade hazards, Game Center competition and user display names, and whether any platform-provided communication applies. Confirm the final questionnaire before saving.
+- Privacy review must account for on-device settings, scores and progression, the local submission queue, and eligible Game Center player, score and achievement data sent to Apple. Confirm the approved support contact, live support and privacy URLs, and support data handling before publishing.
+- In one authenticated Apple session, inventory the existing app and Game Center records, verify configuration and signing entitlement, verify Paid Apps Agreement, banking and tax completion, Small Business Program and OES seller identity, inspect metadata/privacy/age rating, and preview USD 3.99 and regional equivalents. Use the Account Holder for required agreements and financial details. Release archive and upload are gated on engineering acceptance.
+
+### Android follow-on
+
+After iOS qualification, use a native Kotlin Android project with an Android game rendering/audio layer. Port the deterministic scoring, levels, spawn patterns, hazards, physics tolerances, progression and pause rules, and validate parity with shared replay fixtures. Reuse original artwork in Assets.xcassets, bundled WAV loops and effects, approved app icon source, and level/trigger specifications after confirming platform rights. Keep iOS and Android saves local unless a separately approved design changes that.
+
+Configure Google Play Games Services authentication, three equivalent leaderboard experiences, and the seven existing achievements. Validate recurring competition support before committing to identical weekly semantics. Use dedicated tester profiles, debug and release signing fingerprints, physical-device tests, and GitHub source control. Prepare Play Console store listing, Data safety, content rating, signing, test tracks and paid availability. Target USD 3.99, one purchase, no ads or in-app purchases, and no dedicated backend. Android implementation has not started.
 
 - Before updating, install Build 2 through the existing beta channel and record its personal best and highest unlocked stage. Update in place to Build 3 and compare both values, then repeat into Build 4 for the campaign release.
 - Sign in with a test player. Clear Level 1, continue into Level 2, and verify one combined Arcade Champions result after game over. Repeat with a retry and with direct Level 2 entry and confirm neither produces a ranked campaign result.

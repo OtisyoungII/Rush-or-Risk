@@ -14,17 +14,27 @@ enum ArcadeAchievement: String {
 }
 
 @MainActor
-final class ArcadeGameCenter: NSObject {
+final class ArcadeGameCenter: NSObject, @preconcurrency GKGameCenterControllerDelegate {
     static let shared = ArcadeGameCenter()
     static let stage = "rushrisk.score.stage.v1"
     static let endless = "rushrisk.score.endless.v1"
     static let weekly = "rushrisk.score.endless-weekly.v1"
 
     private var usesLocalConfiguration: Bool {
+        #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-gameCenterLocalConfiguration")
+        #else
+        false
+        #endif
     }
-    private lazy var submissions = GameCenterSync(key: usesLocalConfiguration
-        ? "rushRisk.gameCenter.localOutbox.v1" : "rushRisk.gameCenter.developmentOutbox.v1")
+    private lazy var submissions = GameCenterSync(key: submissionStorageKey)
+    private var submissionStorageKey: String {
+        #if DEBUG
+        usesLocalConfiguration ? "rushRisk.gameCenter.localOutbox.v1" : "rushRisk.gameCenter.developmentOutbox.v1"
+        #else
+        "rushRisk.gameCenter.productionOutbox.v1"
+        #endif
+    }
     private var connectionMonitor: NWPathMonitor?
     private var authenticationHandlerInstalled = false
     private struct RankingRequest: Hashable {
@@ -35,12 +45,14 @@ final class ArcadeGameCenter: NSObject {
     }
     private var rankingTasks: [RankingRequest: Task<GameCenterRankings, Error>] = [:]
     private var diagnosticPlayer: String?
+    private var diagnosticRevision: Int?
     private var enabled: Bool {
         #if DEBUG
         let process = ProcessInfo.processInfo
         return process.arguments.contains("-gameCenterDevelopment") && !AudioPlaybackPolicy.isAutomation(arguments: process.arguments, environment: process.environment)
         #else
-        return false
+        let process = ProcessInfo.processInfo
+        return !AudioPlaybackPolicy.isAutomation(arguments: process.arguments, environment: process.environment)
         #endif
     }
     var playerID: String? {
@@ -105,7 +117,27 @@ final class ArcadeGameCenter: NSObject {
     }
 
     private func developmentID(_ identifier: String) -> String {
+        #if DEBUG
         (usesLocalConfiguration ? identifier.replacingOccurrences(of: "-", with: ".") : identifier) + ".dev"
+        #else
+        identifier
+        #endif
+    }
+
+    func show(_ state: GKGameCenterViewControllerState) -> Bool {
+        guard playerID != nil else { authenticate(); return false }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        var presenter = scenes.first { $0.activationState == .foregroundActive }?.keyWindow?.rootViewController
+        while let next = presenter?.presentedViewController { presenter = next }
+        guard let presenter, !presenter.isBeingDismissed else { return false }
+        let controller = GKGameCenterViewController(state: state)
+        controller.gameCenterDelegate = self
+        presenter.present(controller, animated: true)
+        return true
+    }
+
+    func gameCenterViewControllerDidFinish(_ gameCenterViewController: GKGameCenterViewController) {
+        gameCenterViewController.dismiss(animated: true)
     }
 
     func record(_ run: RunScore, mode: GameMode, player: String?) {
@@ -140,8 +172,10 @@ final class ArcadeGameCenter: NSObject {
         Task {
             await submissions.flush(playerID: { self.playerID }, submit: { try await self.submit($0) })
             guard ProcessInfo.processInfo.arguments.contains("-gameCenterCheckRankings"),
-                  let player = playerID, diagnosticPlayer != player else { return }
+                  let player = playerID,
+                  diagnosticPlayer != player || diagnosticRevision != submissions.scoredSubmissionRevision else { return }
             diagnosticPlayer = player
+            diagnosticRevision = submissions.scoredSubmissionRevision
             let log = Logger(subsystem: "com.APLDEVO.Rush-or-Risk", category: "GameCenterDevelopment")
             for board in [Self.stage, Self.endless, Self.weekly] {
                 do {

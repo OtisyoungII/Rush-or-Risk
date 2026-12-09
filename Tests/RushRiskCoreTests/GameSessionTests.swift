@@ -2,6 +2,27 @@ import XCTest
 @testable import RushRiskCore
 
 final class GameSessionTests: XCTestCase {
+    @MainActor
+    func testCampaignOnlyQueuesOnceItEndsAndAcknowledgesFinalTotal() async throws {
+        let suite = "CampaignSubmission.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = GameCenterSync(defaults: defaults)
+        var campaign = CampaignScore()
+        let clear = RunScore(score: 280, level: 1, highestCombo: 10, date: .now)
+        XCTAssertTrue(campaign.record(clear, phase: .levelComplete))
+        XCTAssertFalse(campaign.finished)
+        await sync.flush(playerID: { "player" }) { _ in XCTFail("Intermediate clear should not submit") }
+        XCTAssertTrue(campaign.record(.init(score: 60, level: 2, highestCombo: 6, date: .now), phase: .gameOver))
+        XCTAssertTrue(campaign.finished)
+        let item = GameCenterSubmission(key: "player|rushrisk.score.stage.v1|\(campaign.id)", player: "player",
+                                        destination: "rushrisk.score.stage.v1", score: campaign.total, date: .now)
+        sync.enqueue(item)
+        await sync.flush(playerID: { "player" }) { XCTAssertEqual($0.score, 340) }
+        XCTAssertEqual(sync.scoredSubmissionRevision, 1)
+        sync.enqueue(item)
+        await sync.flush(playerID: { "player" }) { _ in XCTFail("Acknowledged campaign resubmitted") }
+    }
     func testVerifiedWeeklyRolloverRetiresOnlyExpiredScoresForTheSignedInPlayer() throws {
         var outbox = GameCenterOutbox()
         let start = Date(timeIntervalSince1970: 363_600 + 604_800)

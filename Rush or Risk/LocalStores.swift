@@ -85,6 +85,7 @@ final class GameCenterSync {
     private var retryNotBefore: [String: Date] = [:]
     private var failureCounts: [String: Int] = [:]
     private(set) var failures: [String: String] = [:]
+    private(set) var scoredSubmissionRevision = 0
 
     init(defaults: UserDefaults = .standard, key: String = "rushRisk.gameCenter.outbox.v1") {
         self.defaults = defaults
@@ -128,6 +129,7 @@ final class GameCenterSync {
                     failureCounts.removeValue(forKey: item.key)
                     outbox.acknowledge(item)
                     save()
+                    if item.score != nil { scoredSubmissionRevision += 1 }
                 } catch GameCenterDisposition.retired {
                     continue
                 } catch {
