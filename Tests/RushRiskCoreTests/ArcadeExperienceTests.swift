@@ -2,6 +2,17 @@ import XCTest
 @testable import RushRiskCore
 
 final class ArcadeExperienceTests: XCTestCase {
+    func testOpeningCadenceImprovesWithoutCreatingASlowerLevelSixTransition() {
+        let opening = Array(LevelDefinition.all.prefix(5))
+        for (index, level) in opening.enumerated() {
+            XCTAssertLessThan(level.spawnInterval, 1.32 - Double(index) * 0.065)
+            XCTAssertEqual(level.target, [10, 14, 18, 20, 24][index])
+            XCTAssertGreaterThanOrEqual(level.patterns.count, 2)
+        }
+        let cadence = LevelDefinition.all.prefix(6).map(\.spawnInterval)
+        XCTAssertEqual(cadence, cadence.sorted(by: >))
+        XCTAssertEqual(cadence.last ?? 0, 0.995, accuracy: 0.0001)
+    }
     func testLandscapeArenaRespectsSafeAreasAndLeavesCompactHUD() {
         for size in [CGSize(width: 844, height: 390), CGSize(width: 1024, height: 768), CGSize(width: 600, height: 400)] {
             let layout = GameplayLayout(viewSize: size, safeInsets: .init(top: 0, left: 59, bottom: 21, right: 59))

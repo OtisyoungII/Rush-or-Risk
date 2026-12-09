@@ -1,5 +1,123 @@
 import Foundation
 
+struct GameCenterSubmission: Codable {
+    let key: String
+    let player: String
+    let destination: String
+    let score: Int?
+    let date: Date
+}
+
+struct GameCenterOutbox: Codable {
+    private(set) var pending: [GameCenterSubmission] = []
+    private var completed: Set<String> = []
+
+    mutating func enqueue(_ item: GameCenterSubmission) -> Bool {
+        guard !completed.contains(item.key), !pending.contains(where: { $0.key == item.key }) else { return false }
+        pending.append(item)
+        return true
+    }
+
+    func next(player: String, excluding attempted: Set<String>) -> GameCenterSubmission? {
+        pending.first { $0.player == player && !attempted.contains($0.key) }
+    }
+
+    mutating func acknowledge(_ item: GameCenterSubmission) {
+        pending.removeAll { $0.key == item.key }
+        completed.insert(item.key)
+    }
+
+    static func acceptsWeeklyScore(earned: Date, now: Date, start: Date, duration: TimeInterval) -> Bool {
+        let end = start.addingTimeInterval(duration)
+        return start <= earned && earned <= now && now < end
+    }
+}
+
+@MainActor
+final class GameCenterSync {
+    private let defaults: UserDefaults
+    private let key: String
+    private var outbox: GameCenterOutbox
+    private var flushing = false
+    private var rerun = false
+    private var retryNotBefore: [String: Date] = [:]
+    private var failureCounts: [String: Int] = [:]
+    private(set) var failures: [String: String] = [:]
+
+    init(defaults: UserDefaults = .standard, key: String = "rushRisk.gameCenter.outbox.v1") {
+        self.defaults = defaults
+        self.key = key
+        outbox = defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode(GameCenterOutbox.self, from: $0) } ?? GameCenterOutbox()
+    }
+
+    func enqueue(_ item: GameCenterSubmission) {
+        if outbox.enqueue(item) { save() }
+    }
+
+    private func save() {
+        if let data = try? JSONEncoder().encode(outbox) { defaults.set(data, forKey: key) }
+    }
+
+    func flush(playerID: () -> String?, now: () -> Date = { .now },
+               submit: (GameCenterSubmission) async throws -> Void) async {
+        if flushing { rerun = true; return }
+        flushing = true
+        defer { flushing = false }
+        repeat {
+            rerun = false
+            guard let player = playerID() else { return }
+            var attempted = Set(retryNotBefore.compactMap { $0.value > now() ? $0.key : nil })
+            while playerID() == player, let item = outbox.next(player: player, excluding: attempted) {
+                attempted.insert(item.key)
+                do {
+                    try await submit(item)
+                    failures.removeValue(forKey: item.key)
+                    retryNotBefore.removeValue(forKey: item.key)
+                    failureCounts.removeValue(forKey: item.key)
+                    outbox.acknowledge(item)
+                    save()
+                } catch {
+                    failures[item.key] = error.localizedDescription
+                    let count = min(7, (failureCounts[item.key] ?? 0) + 1)
+                    failureCounts[item.key] = count
+                    retryNotBefore[item.key] = now().addingTimeInterval(Double(1 << count))
+                }
+            }
+        } while rerun
+    }
+}
+
+struct GameCenterRank: Equatable {
+    let name: String
+    let rank: Int
+    let score: Int
+}
+
+struct GameCenterRankings: Equatable {
+    let personal: GameCenterRank?
+    let worldwide: [GameCenterRank]
+    let totalPlayers: Int
+}
+
+enum GameCenterReadError: Error, Equatable {
+    case authenticationRequired, accountChanged, invalidRange, unavailable
+}
+
+@MainActor
+func loadGameCenterRankings(
+    start: Int, count: Int, playerID: () -> String?,
+    load: (NSRange) async throws -> GameCenterRankings
+) async throws -> GameCenterRankings {
+    guard start > 0, (1...100).contains(count), start <= Int.max - count else {
+        throw GameCenterReadError.invalidRange
+    }
+    guard let player = playerID() else { throw GameCenterReadError.authenticationRequired }
+    let rankings = try await load(NSRange(location: start, length: count))
+    guard playerID() == player else { throw GameCenterReadError.accountChanged }
+    return rankings
+}
+
 struct RunScore: Codable, Equatable, Identifiable {
     var id = UUID()
     let score: Int

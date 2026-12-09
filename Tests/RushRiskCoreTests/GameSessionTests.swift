@@ -2,6 +2,148 @@ import XCTest
 @testable import RushRiskCore
 
 final class GameSessionTests: XCTestCase {
+    @MainActor
+    func testWorldAndPersonalRankingAndAccountChangeDuringRead() async throws {
+        var player: String? = "A"
+        let page = GameCenterRankings(personal: .init(name: "A", rank: 99, score: 30),
+                                      worldwide: [.init(name: "B", rank: 1, score: 100)], totalPlayers: 99)
+        let result = try await loadGameCenterRankings(start: 1, count: 25, playerID: { player }) { range in
+            XCTAssertEqual(range, NSRange(location: 1, length: 25))
+            return page
+        }
+        XCTAssertEqual(result, page)
+        do {
+            _ = try await loadGameCenterRankings(start: 1, count: 25, playerID: { player }) { _ in
+                player = "B"
+                return page
+            }
+            XCTFail("Returned another player's ranking")
+        } catch { XCTAssertEqual(error as? GameCenterReadError, .accountChanged) }
+        player = nil
+        do {
+            _ = try await loadGameCenterRankings(start: 1, count: 25, playerID: { player }) { _ in
+                XCTFail("Unauthenticated request reached the service")
+                return page
+            }
+            XCTFail("Accepted unauthenticated request")
+        } catch { XCTAssertEqual(error as? GameCenterReadError, .authenticationRequired) }
+    }
+    func testCompleteCampaignUnlocksEndlessAndPersistsEndlessGameOver() throws {
+        let suite = "CompleteArcade.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let progress = ProgressStore(defaults: defaults)
+        var campaign = CampaignScore()
+        var total = 0
+        for level in LevelDefinition.all {
+            XCTAssertTrue(progress.isUnlocked(level.id))
+            let session = GameSession(mode: .level(level.id))
+            session.start()
+            if level.objective == .catches {
+                for _ in 0..<level.target { XCTAssertTrue(session.resolve(recordID: UUID(), outcome: .caught)) }
+            } else {
+                for _ in 0..<(level.target * 60) { session.advance(by: 1.0 / 60.0) }
+            }
+            XCTAssertEqual(session.phase, .levelComplete)
+            total += session.score
+            XCTAssertTrue(campaign.record(.init(id: session.runID, score: session.score, level: level.id,
+                                               highestCombo: session.highestCombo, date: .now), phase: session.phase))
+            progress.complete(level: level.id)
+        }
+        XCTAssertTrue(campaign.finished)
+        XCTAssertEqual(campaign.total, total)
+        XCTAssertTrue(ProgressStore(defaults: defaults).endlessUnlocked)
+        let endless = GameSession(mode: .endless)
+        endless.start()
+        for _ in 0..<8 { XCTAssertTrue(endless.resolve(recordID: UUID(), outcome: .caught)) }
+        XCTAssertTrue(endless.pause())
+        XCTAssertFalse(endless.resolve(recordID: UUID(), outcome: .missed))
+        XCTAssertTrue(endless.resume())
+        for _ in 0..<3 { XCTAssertTrue(endless.resolve(recordID: UUID(), outcome: .missed)) }
+        XCTAssertEqual(endless.phase, .gameOver)
+        XCTAssertEqual(endless.score, 90)
+        let result = RunScore(id: endless.runID, score: endless.score, level: 20, highestCombo: endless.highestCombo, date: .now)
+        XCTAssertTrue(HighScoreStore(defaults: defaults).record(result))
+        XCTAssertFalse(HighScoreStore(defaults: defaults).record(result))
+        XCTAssertEqual(HighScoreStore(defaults: defaults).scores, [result])
+    }
+    @MainActor
+    func testSyncWaitsForAuthenticationRetainsOfflineScoresAndDeduplicatesAfterReconnect() async throws {
+        enum MockFailure: Error { case offline }
+        let suite = "MockGameCenter.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var player: String?
+        var online = false
+        var attempts: [String] = []
+        let score = GameCenterSubmission(key: "A|endless|run", player: "A", destination: "endless", score: 200, date: .now)
+        let service: (GameCenterSubmission) async throws -> Void = {
+            attempts.append($0.key)
+            if !online { throw MockFailure.offline }
+        }
+        let sync = GameCenterSync(defaults: defaults)
+        sync.enqueue(score)
+        await sync.flush(playerID: { player }, submit: service)
+        player = "B"
+        await sync.flush(playerID: { player }, submit: service)
+        XCTAssertTrue(attempts.isEmpty)
+        player = "A"
+        await sync.flush(playerID: { player }, submit: service)
+        XCTAssertNotNil(sync.failures[score.key])
+        await sync.flush(playerID: { player }, submit: service)
+        XCTAssertEqual(attempts, [score.key], "A repeated trigger should respect retry backoff")
+        let restored = GameCenterSync(defaults: defaults)
+        online = true
+        await restored.flush(playerID: { player }, submit: service)
+        restored.enqueue(score)
+        await restored.flush(playerID: { player }, submit: service)
+        XCTAssertEqual(attempts, [score.key, score.key])
+        XCTAssertTrue(restored.failures.isEmpty)
+    }
+
+    @MainActor
+    func testSyncStopsAfterAccountChangesDuringSubmission() async throws {
+        let suite = "MockGameCenterSwitch.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let sync = GameCenterSync(defaults: defaults)
+        for key in ["first", "second"] {
+            sync.enqueue(.init(key: key, player: "A", destination: "endless", score: 100, date: .now))
+        }
+        var player = "A"
+        var sent: [String] = []
+        await sync.flush(playerID: { player }) {
+            sent.append($0.key)
+            player = "B"
+        }
+        XCTAssertEqual(sent, ["first"])
+        player = "A"
+        await sync.flush(playerID: { player }) { sent.append($0.key) }
+        XCTAssertEqual(sent, ["first", "second"])
+    }
+    func testGameCenterOutboxPersistsRetryAndIsolatesAccounts() throws {
+        let submission = GameCenterSubmission(key: "A|weekly|run", player: "A", destination: "weekly", score: 200, date: .now)
+        var outbox = GameCenterOutbox()
+        XCTAssertTrue(outbox.enqueue(submission))
+        XCTAssertFalse(outbox.enqueue(submission))
+        XCTAssertNil(outbox.next(player: "B", excluding: []))
+        XCTAssertNil(outbox.next(player: "A", excluding: [submission.key]))
+        outbox = try JSONDecoder().decode(GameCenterOutbox.self, from: JSONEncoder().encode(outbox))
+        XCTAssertEqual(outbox.next(player: "A", excluding: [])?.key, submission.key)
+        outbox.acknowledge(submission)
+        outbox = try JSONDecoder().decode(GameCenterOutbox.self, from: JSONEncoder().encode(outbox))
+        XCTAssertFalse(outbox.enqueue(submission))
+        XCTAssertNil(outbox.next(player: "A", excluding: []))
+    }
+
+    func testWeeklyScoresExpireAtRollover() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        let week: TimeInterval = 604_800
+        let end = start.addingTimeInterval(week)
+        XCTAssertTrue(GameCenterOutbox.acceptsWeeklyScore(earned: start, now: end.addingTimeInterval(-1), start: start, duration: week))
+        XCTAssertFalse(GameCenterOutbox.acceptsWeeklyScore(earned: start, now: end, start: start, duration: week))
+        XCTAssertFalse(GameCenterOutbox.acceptsWeeklyScore(earned: start, now: end, start: end, duration: week))
+    }
     func testCampaignRejectsSkippedAndRepeatedStagesAndEndsOnGameOver() {
         var campaign = CampaignScore()
         let first = RunScore(score: 280, level: 1, highestCombo: 10, date: .now)

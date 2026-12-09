@@ -39,9 +39,9 @@ struct LevelDefinition: Codable, Equatable, Identifiable {
 
     static let all: [LevelDefinition] = {
         let specifications: [(LevelTheme, ObjectiveKind, Int, [SpawnPattern])] = [
-            (.warmUp, .catches, 10, [.single]),
-            (.warmUp, .catches, 14, [.single, .alternating]),
-            (.warmUp, .catches, 18, [.alternating, .sweep]),
+            (.warmUp, .catches, 10, [.single, .alternating, .sweep]),
+            (.warmUp, .catches, 14, [.alternating, .single, .sweep]),
+            (.warmUp, .catches, 18, [.alternating, .sweep, .single]),
             (.findingTheBeat, .catches, 20, [.alternating, .sweep]),
             (.findingTheBeat, .catches, 24, [.sweep, .staggered]),
             (.findingTheBeat, .survival, 35, [.alternating, .staggered]),
@@ -69,7 +69,7 @@ struct LevelDefinition: Codable, Equatable, Identifiable {
                 theme: item.0,
                 objective: item.1,
                 target: item.2,
-                spawnInterval: max(0.48, 1.32 - Double(ceiling) * 0.065),
+                spawnInterval: index < 5 ? [1.15, 1.10, 1.06, 1.02, 1.00][index] : max(0.48, 1.32 - Double(ceiling) * 0.065),
                 recordSpeed: min(520, 205 + Double(ceiling) * 24),
                 bossSpeed: min(270, 110 + Double(ceiling) * 13),
                 patterns: item.3,

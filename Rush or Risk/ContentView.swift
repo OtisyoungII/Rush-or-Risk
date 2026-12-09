@@ -70,8 +70,6 @@ struct ContentView: View {
                 Label("ENDLESS — COMPLETE LEVEL 20", systemImage: "lock.fill").menuButton(disabled: true)
             }
             NavigationLink("HIGH SCORES", destination: HighScoresView()).menuButton()
-            Button("LEADERBOARDS") { ArcadeGameCenter.shared.open(.leaderboards) }.menuButton()
-            Button("ACHIEVEMENTS") { ArcadeGameCenter.shared.open(.achievements) }.menuButton()
             NavigationLink("SETTINGS", destination: SettingsView()).menuButton()
         }
     }

@@ -29,7 +29,6 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private var birdDisplayScale: CGFloat = 1
     private var carriedRecordID: UUID?
     private var rankedPlayer: String?
-    var onGameOverChanged: ((Bool) -> Void)?
     var onStageResult: ((RunScore, GamePhase) -> Int?)?
     var onStageRestart: (() -> Void)?
     private var campaignTotal: Int?
@@ -54,6 +53,14 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     private var playableRect: CGRect = .zero
     private var hasCompletedInitialLayout = false
     private var introRemaining: TimeInterval = 1.35
+
+    private var isOpeningStage: Bool { mode != .endless && session.level.id <= 5 }
+
+    private func primeOpeningStage() {
+        guard isOpeningStage else { return }
+        introRemaining = 0.20
+        spawnAccumulator = session.level.spawnInterval
+    }
     private var settings: GameSettings
     private var recordedResult = false
     private var isNewPersonalBest = false
@@ -114,6 +121,7 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         effects = EffectsCoordinator(scene: self, reducedMotion: settings.reducedMotion || UIAccessibility.isReduceMotionEnabled)
         configureInput()
         session.start()
+        primeOpeningStage()
         rankedPlayer = ArcadeGameCenter.shared.playerID
         refreshHUD()
         showLevelIntro()
@@ -295,7 +303,8 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         guard deltaTime > 0 else { return }
         if deterministicSmokeMode { bossGuy.position.x = paddle.position.x; return }
         let minX = playableRect.minX + bossGuy.size.width / 2, maxX = playableRect.maxX - bossGuy.size.width / 2
-        var x = bossGuy.position.x + bossDirection * speed * CGFloat(deltaTime)
+        let rhythm = isOpeningStage ? CGFloat(1 + 0.18 * sin(spawnTimeline * 3)) : 1
+        var x = bossGuy.position.x + bossDirection * speed * rhythm * CGFloat(deltaTime)
         if x >= maxX { x = maxX; bossDirection = -1 }; if x <= minX { x = minX; bossDirection = 1 }
         bossGuy.position.x = x
     }
@@ -629,8 +638,8 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
     func restartGame() {
         onStageRestart?()
         campaignTotal = nil
-        onGameOverChanged?(false)
         clearRecords(); session.restart(); spawnDirector.reset(); spawnAccumulator = 0; spawnTimeline = 0; previousUpdateTime = nil; introRemaining = 1.1
+        primeOpeningStage()
         rankedPlayer = ArcadeGameCenter.shared.playerID
         windDirector = WindHazardDirector(seed: UInt64(mode.levelNumber) &* 0xA11C_E5ED)
         windEvent = nil; windCountdown = 6; windWarningRemaining = 0; windActiveRemaining = 0; hazardLabel.isHidden = true
@@ -670,7 +679,6 @@ final class GameScene: SKScene, SKPhysicsContactDelegate {
         let newBest = isNewPersonalBest ? " • NEW HIGH SCORE" : ""
         let campaign = campaignTotal.map { " • Campaign \($0)" } ?? ""
         showOverlay(title: "GAME OVER", subtitle: "Score \(session.score) • Best Combo \(session.highestCombo)\(newBest)\(campaign)", buttons: [("Retry", "restart"), ("Main Menu", "menu")])
-        onGameOverChanged?(true)
     }
 
     private func recordResult() {
