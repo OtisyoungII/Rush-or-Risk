@@ -2,6 +2,22 @@ import XCTest
 @testable import RushRiskCore
 
 final class GameSessionTests: XCTestCase {
+    func testVerifiedWeeklyRolloverRetiresOnlyExpiredScoresForTheSignedInPlayer() throws {
+        var outbox = GameCenterOutbox()
+        let start = Date(timeIntervalSince1970: 363_600 + 604_800)
+        let weekly = "rushrisk.score.endless-weekly.v1"
+        for (key, player, board, date) in [
+            ("expired", "A", weekly, start.addingTimeInterval(-1)),
+            ("current", "A", weekly, start),
+            ("other", "B", weekly, start.addingTimeInterval(-1)),
+            ("classic", "A", "rushrisk.score.endless.v1", start.addingTimeInterval(-1))
+        ] {
+            XCTAssertTrue(outbox.enqueue(.init(key: key, player: player, destination: board, score: 100, date: date)))
+        }
+        XCTAssertEqual(outbox.retireWeeklyScores(player: "A", confirmedStart: start), ["expired"])
+        XCTAssertEqual(Set(outbox.pending.map(\.key)), ["current", "other", "classic"])
+        print("Weekly retention fixture: \(try JSONEncoder().encode(outbox).count) bytes")
+    }
     func testBestScoreOutboxCompactsTenThousandRunsAndPreservesAccountsAndWeeks() throws {
         var outbox = GameCenterOutbox()
         let date = Date(timeIntervalSince1970: 363_600)

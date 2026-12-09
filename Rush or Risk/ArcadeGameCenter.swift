@@ -161,7 +161,8 @@ final class ArcadeGameCenter: NSObject {
                       (start.timeIntervalSince1970 - anchor).truncatingRemainder(dividingBy: week) == 0 else {
                     throw SubmissionError.unexpectedWeeklySchedule
                 }
-                if item.date < start { return }
+                submissions.retireWeeklyScores(player: item.player, confirmedStart: start)
+                if item.date < start { throw GameCenterDisposition.retired }
                 guard GameCenterOutbox.acceptsWeeklyScore(earned: item.date, now: .now,
                                                           start: start, duration: board.duration) else {
                     throw SubmissionError.unavailable

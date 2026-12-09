@@ -1,5 +1,7 @@
 import Foundation
 
+enum GameCenterDisposition: Error { case retired }
+
 struct GameCenterSubmission: Codable {
     let key: String
     let player: String
@@ -57,6 +59,20 @@ struct GameCenterOutbox: Codable {
         let end = start.addingTimeInterval(duration)
         return start <= earned && earned <= now && now < end
     }
+
+    mutating func retireWeeklyScores(player: String, confirmedStart: Date) -> Set<String> {
+        let board = "rushrisk.score.endless-weekly.v1"
+        let prefix = "\(player)|\(board)|"
+        let currentWeek = Int(floor((confirmedStart.timeIntervalSince1970 - 363_600) / 604_800))
+        let expired = pending.filter { $0.player == player && $0.destination == board && $0.date < confirmedStart }
+        let keys = Set(expired.map(\.key))
+        pending.removeAll { keys.contains($0.key) }
+        acknowledgedBest = acknowledgedBest?.filter { key, _ in
+            guard key.hasPrefix(prefix), let week = Int(key.dropFirst(prefix.count)) else { return true }
+            return week >= currentWeek
+        }
+        return keys
+    }
 }
 
 @MainActor
@@ -81,6 +97,15 @@ final class GameCenterSync {
         if outbox.enqueue(item) { save() }
     }
 
+    func retireWeeklyScores(player: String, confirmedStart: Date) {
+        for key in outbox.retireWeeklyScores(player: player, confirmedStart: confirmedStart) {
+            failures.removeValue(forKey: key)
+            retryNotBefore.removeValue(forKey: key)
+            failureCounts.removeValue(forKey: key)
+        }
+        save()
+    }
+
     private func save() {
         if let data = try? JSONEncoder().encode(outbox) { defaults.set(data, forKey: key) }
     }
@@ -103,6 +128,8 @@ final class GameCenterSync {
                     failureCounts.removeValue(forKey: item.key)
                     outbox.acknowledge(item)
                     save()
+                } catch GameCenterDisposition.retired {
+                    continue
                 } catch {
                     failures[item.key] = error.localizedDescription
                     let count = min(7, (failureCounts[item.key] ?? 0) + 1)
