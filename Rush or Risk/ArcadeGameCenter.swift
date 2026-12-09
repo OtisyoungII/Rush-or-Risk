@@ -155,8 +155,17 @@ final class ArcadeGameCenter: NSObject {
                 guard let board = try await GKLeaderboard.loadLeaderboards(IDs: [developmentID(Self.weekly)]).first,
                       let start = board.startDate else { throw SubmissionError.unavailable }
                 guard playerID == item.player else { throw SubmissionError.playerChanged }
+                let week: TimeInterval = 604_800
+                let anchor: TimeInterval = 363_600
+                guard board.duration == week,
+                      (start.timeIntervalSince1970 - anchor).truncatingRemainder(dividingBy: week) == 0 else {
+                    throw SubmissionError.unexpectedWeeklySchedule
+                }
+                if item.date < start { return }
                 guard GameCenterOutbox.acceptsWeeklyScore(earned: item.date, now: .now,
-                                                          start: start, duration: board.duration) else { return }
+                                                          start: start, duration: board.duration) else {
+                    throw SubmissionError.unavailable
+                }
                 try await board.submitScore(score, context: 0, player: GKLocalPlayer.local)
             } else {
                 try await GKLeaderboard.submitScore(score, context: 0, player: GKLocalPlayer.local,
@@ -169,5 +178,5 @@ final class ArcadeGameCenter: NSObject {
         }
     }
 
-    private enum SubmissionError: Error { case unavailable, playerChanged }
+    private enum SubmissionError: Error { case unavailable, playerChanged, unexpectedWeeklySchedule }
 }

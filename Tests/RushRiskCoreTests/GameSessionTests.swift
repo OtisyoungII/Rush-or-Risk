@@ -2,6 +2,33 @@ import XCTest
 @testable import RushRiskCore
 
 final class GameSessionTests: XCTestCase {
+    func testBestScoreOutboxCompactsTenThousandRunsAndPreservesAccountsAndWeeks() throws {
+        var outbox = GameCenterOutbox()
+        let date = Date(timeIntervalSince1970: 363_600)
+        let classic = "rushrisk.score.endless.v1"
+        let weekly = "rushrisk.score.endless-weekly.v1"
+        func result(_ player: String, _ board: String, _ value: Int, _ earned: Date = Date(timeIntervalSince1970: 363_600)) -> GameCenterSubmission {
+            .init(key: "\(player)|\(board)|\(value)|\(earned.timeIntervalSince1970)", player: player,
+                  destination: board, score: value, date: earned)
+        }
+        for value in 1...10_000 {
+            XCTAssertTrue(outbox.enqueue(result("A", classic, value)))
+            XCTAssertTrue(outbox.enqueue(result("A", weekly, value)))
+        }
+        XCTAssertTrue(outbox.enqueue(result("B", classic, 100)))
+        XCTAssertTrue(outbox.enqueue(result("A", weekly, 50, date.addingTimeInterval(604_800))))
+        XCTAssertEqual(outbox.pending.count, 4)
+        // A weaker in-flight response must not remove the replacement.
+        outbox.acknowledge(result("A", classic, 9_999))
+        XCTAssertEqual(outbox.next(player: "A", excluding: [])?.score, 10_000)
+        outbox.acknowledge(result("A", classic, 10_000))
+        let data = try JSONEncoder().encode(outbox)
+        print("Compacted Game Center outbox: \(data.count) bytes, \(outbox.pending.count) pending")
+        XCTAssertLessThan(data.count, 2_048)
+        outbox = try JSONDecoder().decode(GameCenterOutbox.self, from: data)
+        XCTAssertFalse(outbox.enqueue(result("A", classic, 10_000)))
+        XCTAssertTrue(outbox.enqueue(result("A", classic, 10_001)))
+    }
     @MainActor
     func testWorldAndPersonalRankingAndAccountChangeDuringRead() async throws {
         var player: String? = "A"

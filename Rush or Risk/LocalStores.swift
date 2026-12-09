@@ -6,14 +6,34 @@ struct GameCenterSubmission: Codable {
     let destination: String
     let score: Int?
     let date: Date
+
+    var bestScoreSlot: String? {
+        guard score != nil else { return nil }
+        switch destination {
+        case "rushrisk.score.stage.v1", "rushrisk.score.endless.v1":
+            return "\(player)|\(destination)"
+        case "rushrisk.score.endless-weekly.v1":
+            // 1970-01-05 05:00 UTC, the first Monday on the approved schedule.
+            let week = Int(floor((date.timeIntervalSince1970 - 363_600) / 604_800))
+            return "\(player)|\(destination)|\(week)"
+        default:
+            return nil
+        }
+    }
 }
 
 struct GameCenterOutbox: Codable {
     private(set) var pending: [GameCenterSubmission] = []
     private var completed: Set<String> = []
+    private var acknowledgedBest: [String: Int]?
 
     mutating func enqueue(_ item: GameCenterSubmission) -> Bool {
         guard !completed.contains(item.key), !pending.contains(where: { $0.key == item.key }) else { return false }
+        if let slot = item.bestScoreSlot, let score = item.score {
+            guard (acknowledgedBest?[slot] ?? Int.min) < score,
+                  !pending.contains(where: { $0.bestScoreSlot == slot && ($0.score ?? Int.min) >= score }) else { return false }
+            pending.removeAll { $0.bestScoreSlot == slot }
+        }
         pending.append(item)
         return true
     }
@@ -24,7 +44,13 @@ struct GameCenterOutbox: Codable {
 
     mutating func acknowledge(_ item: GameCenterSubmission) {
         pending.removeAll { $0.key == item.key }
-        completed.insert(item.key)
+        if let slot = item.bestScoreSlot, let score = item.score {
+            var best = acknowledgedBest ?? [:]
+            best[slot] = max(best[slot] ?? Int.min, score)
+            acknowledgedBest = best
+        } else {
+            completed.insert(item.key)
+        }
     }
 
     static func acceptsWeeklyScore(earned: Date, now: Date, start: Date, duration: TimeInterval) -> Bool {
