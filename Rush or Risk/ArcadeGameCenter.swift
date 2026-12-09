@@ -20,7 +20,11 @@ final class ArcadeGameCenter: NSObject {
     static let endless = "rushrisk.score.endless.v1"
     static let weekly = "rushrisk.score.endless-weekly.v1"
 
-    private let submissions = GameCenterSync(key: "rushRisk.gameCenter.developmentOutbox.v1")
+    private var usesLocalConfiguration: Bool {
+        ProcessInfo.processInfo.arguments.contains("-gameCenterLocalConfiguration")
+    }
+    private lazy var submissions = GameCenterSync(key: usesLocalConfiguration
+        ? "rushRisk.gameCenter.localOutbox.v1" : "rushRisk.gameCenter.developmentOutbox.v1")
     private var connectionMonitor: NWPathMonitor?
     private var authenticationHandlerInstalled = false
     private struct RankingRequest: Hashable {
@@ -100,7 +104,9 @@ final class ArcadeGameCenter: NSObject {
         }
     }
 
-    private func developmentID(_ identifier: String) -> String { identifier + ".dev" }
+    private func developmentID(_ identifier: String) -> String {
+        (usesLocalConfiguration ? identifier.replacingOccurrences(of: "-", with: ".") : identifier) + ".dev"
+    }
 
     func record(_ run: RunScore, mode: GameMode, player: String?) {
         guard enabled, mode == .endless, let player, run.score > 0 else { return }
