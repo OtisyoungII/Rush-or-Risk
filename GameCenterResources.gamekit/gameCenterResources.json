@@ -11,15 +11,7 @@
         "referenceName": "First Record",
         "repeatable": false,
         "showBeforeEarned": true,
-        "vendorIdentifier": "rushrisk.achievement.first.record.v1.dev",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "First Record",
-            "beforeEarnedDescription": "Catch your first record.",
-            "afterEarnedDescription": "Catch your first record."
-          }
-        ]
+        "vendorIdentifier": "rushrisk.achievement.first.record.v1.dev"
       },
       {
         "activityProperties": {},
@@ -28,15 +20,7 @@
         "referenceName": "Combo Master",
         "repeatable": false,
         "showBeforeEarned": true,
-        "vendorIdentifier": "rushrisk.achievement.combo.master.v1.dev",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Combo Master",
-            "beforeEarnedDescription": "Catch 24 records in a row.",
-            "afterEarnedDescription": "Catch 24 records in a row."
-          }
-        ]
+        "vendorIdentifier": "rushrisk.achievement.combo.master.v1.dev"
       },
       {
         "activityProperties": {},
@@ -45,15 +29,7 @@
         "referenceName": "Bird Survivor",
         "repeatable": false,
         "showBeforeEarned": true,
-        "vendorIdentifier": "rushrisk.achievement.bird.survivor.v1.dev",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Bird Survivor",
-            "beforeEarnedDescription": "Catch a record after a bird releases it.",
-            "afterEarnedDescription": "Catch a record after a bird releases it."
-          }
-        ]
+        "vendorIdentifier": "rushrisk.achievement.bird.survivor.v1.dev"
       },
       {
         "activityProperties": {},
@@ -62,15 +38,7 @@
         "referenceName": "Storm Survivor",
         "repeatable": false,
         "showBeforeEarned": true,
-        "vendorIdentifier": "rushrisk.achievement.storm.survivor.v1.dev",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Storm Survivor",
-            "beforeEarnedDescription": "Catch a record during a wind event and survive it.",
-            "afterEarnedDescription": "Catch a record during a wind event and survive it."
-          }
-        ]
+        "vendorIdentifier": "rushrisk.achievement.storm.survivor.v1.dev"
       },
       {
         "activityProperties": {},
@@ -79,15 +47,7 @@
         "referenceName": "Earthquake Survivor",
         "repeatable": false,
         "showBeforeEarned": true,
-        "vendorIdentifier": "rushrisk.achievement.earthquake.survivor.v1.dev",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Earthquake Survivor",
-            "beforeEarnedDescription": "Catch a record during an earthquake and survive it.",
-            "afterEarnedDescription": "Catch a record during an earthquake and survive it."
-          }
-        ]
+        "vendorIdentifier": "rushrisk.achievement.earthquake.survivor.v1.dev"
       },
       {
         "activityProperties": {},
@@ -96,15 +56,7 @@
         "referenceName": "Halfway There",
         "repeatable": false,
         "showBeforeEarned": true,
-        "vendorIdentifier": "rushrisk.achievement.halfway.there.v1.dev",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Halfway There",
-            "beforeEarnedDescription": "Complete Level 10.",
-            "afterEarnedDescription": "Complete Level 10."
-          }
-        ]
+        "vendorIdentifier": "rushrisk.achievement.halfway.there.v1.dev"
       },
       {
         "activityProperties": {},
@@ -113,15 +65,7 @@
         "referenceName": "Arcade Legend",
         "repeatable": false,
         "showBeforeEarned": true,
-        "vendorIdentifier": "rushrisk.achievement.arcade.legend.v1.dev",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Arcade Legend",
-            "beforeEarnedDescription": "Complete Level 20.",
-            "afterEarnedDescription": "Complete Level 20."
-          }
-        ]
+        "vendorIdentifier": "rushrisk.achievement.arcade.legend.v1.dev"
       }
     ],
     "leaderboards": [
@@ -135,15 +79,7 @@
         "scoreSortType": "DESC",
         "submissionType": "BEST_SCORE",
         "vendorIdentifier": "rushrisk.score.stage.v1.dev",
-        "visibility": "SHOW_FOR_ALL",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Arcade Champions",
-            "formatterSuffix": "points",
-            "formatterSuffixSingular": "point"
-          }
-        ]
+        "visibility": "SHOW_FOR_ALL"
       },
       {
         "activityProperties": {},
@@ -155,15 +91,7 @@
         "scoreSortType": "DESC",
         "submissionType": "BEST_SCORE",
         "vendorIdentifier": "rushrisk.score.endless.v1.dev",
-        "visibility": "SHOW_FOR_ALL",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Endless Legends",
-            "formatterSuffix": "points",
-            "formatterSuffixSingular": "point"
-          }
-        ]
+        "visibility": "SHOW_FOR_ALL"
       },
       {
         "activityProperties": {},
@@ -176,18 +104,104 @@
         "submissionType": "BEST_SCORE",
         "vendorIdentifier": "rushrisk.score.endless.weekly.v1.dev",
         "visibility": "SHOW_FOR_ALL",
-        "localizations": [
-          {
-            "locale": "en-US",
-            "name": "Weekly Rush",
-            "formatterSuffix": "points",
-            "formatterSuffixSingular": "point"
-          }
-        ],
         "recurrenceStartDate": "2026-12-07T05:00:00Z",
         "recurrenceDuration": "P7D",
         "recurrenceRule": "FREQ=WEEKLY;INTERVAL=1"
       }
-    ]
+    ],
+    "achievementLocalizations": {
+      "rushrisk.achievement.first.record.v1.dev": [
+        {
+          "achievementID": "rushrisk.achievement.first.record.v1.dev",
+          "locale": "en-US",
+          "name": "First Record",
+          "beforeEarnedDescription": "Catch your first record.",
+          "afterEarnedDescription": "Catch your first record."
+        }
+      ],
+      "rushrisk.achievement.combo.master.v1.dev": [
+        {
+          "achievementID": "rushrisk.achievement.combo.master.v1.dev",
+          "locale": "en-US",
+          "name": "Combo Master",
+          "beforeEarnedDescription": "Catch 24 records in a row.",
+          "afterEarnedDescription": "Catch 24 records in a row."
+        }
+      ],
+      "rushrisk.achievement.bird.survivor.v1.dev": [
+        {
+          "achievementID": "rushrisk.achievement.bird.survivor.v1.dev",
+          "locale": "en-US",
+          "name": "Bird Survivor",
+          "beforeEarnedDescription": "Catch a record after a bird releases it.",
+          "afterEarnedDescription": "Catch a record after a bird releases it."
+        }
+      ],
+      "rushrisk.achievement.storm.survivor.v1.dev": [
+        {
+          "achievementID": "rushrisk.achievement.storm.survivor.v1.dev",
+          "locale": "en-US",
+          "name": "Storm Survivor",
+          "beforeEarnedDescription": "Catch a record during a wind event and survive it.",
+          "afterEarnedDescription": "Catch a record during a wind event and survive it."
+        }
+      ],
+      "rushrisk.achievement.earthquake.survivor.v1.dev": [
+        {
+          "achievementID": "rushrisk.achievement.earthquake.survivor.v1.dev",
+          "locale": "en-US",
+          "name": "Earthquake Survivor",
+          "beforeEarnedDescription": "Catch a record during an earthquake and survive it.",
+          "afterEarnedDescription": "Catch a record during an earthquake and survive it."
+        }
+      ],
+      "rushrisk.achievement.halfway.there.v1.dev": [
+        {
+          "achievementID": "rushrisk.achievement.halfway.there.v1.dev",
+          "locale": "en-US",
+          "name": "Halfway There",
+          "beforeEarnedDescription": "Complete Level 10.",
+          "afterEarnedDescription": "Complete Level 10."
+        }
+      ],
+      "rushrisk.achievement.arcade.legend.v1.dev": [
+        {
+          "achievementID": "rushrisk.achievement.arcade.legend.v1.dev",
+          "locale": "en-US",
+          "name": "Arcade Legend",
+          "beforeEarnedDescription": "Complete Level 20.",
+          "afterEarnedDescription": "Complete Level 20."
+        }
+      ]
+    },
+    "leaderboardLocalizations": {
+      "rushrisk.score.stage.v1.dev": [
+        {
+          "leaderboardID": "rushrisk.score.stage.v1.dev",
+          "locale": "en-US",
+          "name": "Arcade Champions",
+          "formatterSuffix": "points",
+          "formatterSuffixSingular": "point"
+        }
+      ],
+      "rushrisk.score.endless.v1.dev": [
+        {
+          "leaderboardID": "rushrisk.score.endless.v1.dev",
+          "locale": "en-US",
+          "name": "Endless Legends",
+          "formatterSuffix": "points",
+          "formatterSuffixSingular": "point"
+        }
+      ],
+      "rushrisk.score.endless.weekly.v1.dev": [
+        {
+          "leaderboardID": "rushrisk.score.endless.weekly.v1.dev",
+          "locale": "en-US",
+          "name": "Weekly Rush",
+          "formatterSuffix": "points",
+          "formatterSuffixSingular": "point"
+        }
+      ]
+    }
   }
 }
