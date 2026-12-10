@@ -1,0 +1,50 @@
+name: iOS release verification
+
+on:
+  push:
+    branches:
+      - engineering/game-center-recovery
+  pull_request:
+    paths:
+      - ".github/workflows/ios-release-verification.yml"
+      - "Package.swift"
+      - "Rush or Risk/**"
+      - "Rush or Risk.xcodeproj/**"
+      - "GameCenterResources.gamekit/**"
+      - "Tests/**"
+      - "Scripts/verify-release-resources.sh"
+
+permissions:
+  contents: read
+
+jobs:
+  swift-package:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: swift --version
+      - name: Swift package tests
+        run: swift test --parallel
+
+  unsigned-ios-release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode toolchain
+        run: xcodebuild -version
+      - name: Build unsigned iOS Release for simulator
+        run: |
+          xcodebuild \
+            -project "Rush or Risk.xcodeproj" \
+            -scheme "Rush or Risk" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/RushRiskDerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Verify production bundle excludes local GameKit resources
+        run: bash Scripts/verify-release-resources.sh "$RUNNER_TEMP/RushRiskDerivedData/Build/Products/Release-iphonesimulator/Rush or Risk.app"

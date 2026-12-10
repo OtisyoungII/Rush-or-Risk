@@ -55,7 +55,11 @@ Keywords: records,vinyl,detroit,catch,arcade,combo,birds,reflex,endless,leaderbo
 
 Copyright: 2026 Otis Execution Systems LLC
 
-Support and privacy URLs: pending confirmation of the public OES destinations. Support copy should ask for model, OS, build, mode, and reproduction steps. Disclose the final Game Center player, score and achievement data flow after reviewing Apple’s current App Privacy questionnaire and OES’s handling of support feedback.
+Support URL: https://otisexecutionsystems.com/rush-or-risk/support
+
+Privacy URL: https://otisexecutionsystems.com/rush-or-risk/privacy
+
+Both routes returned HTTP 200 on December 9, 2026. The website still displays the earlier planned $2.99 price; the approved $3.99 proposal requires a separate owner-authorized website correction before commercial launch. Support copy should ask for model, OS, build, mode, and reproduction steps. Disclose the final Game Center player, score and achievement data flow after reviewing Apple’s current App Privacy questionnaire and OES’s handling of support feedback.
 
 Screenshot sequence: capture actual landscape gameplay on iPhone and iPad, followed by earned power-ups, a bird carrying a record, native Game Center competition, and the level-select progression screen. Capture after verifying the signed build and approved Game Center setup.
 
@@ -78,7 +82,7 @@ After iOS qualification, use a native Kotlin Android project with an Android gam
 
 Configure Google Play Games Services authentication, three equivalent leaderboard experiences, and the seven existing achievements. Validate recurring competition support before committing to identical weekly semantics. Use dedicated tester profiles, debug and release signing fingerprints, physical-device tests, and GitHub source control. Prepare Play Console store listing, Data safety, content rating, signing, test tracks and paid availability. Target USD 3.99, one purchase, no ads or in-app purchases, and no dedicated backend. Android implementation has not started.
 
-- Before updating, install Build 2 through the existing beta channel and record its personal best and highest unlocked stage. Update in place to Build 3 and compare both values, then repeat into Build 4 for the campaign release.
+- Preserve the accepted Build 5 installation and its local scores and progression. Test any future in-place update only after approval and only from the actual installed baseline; do not uninstall, downgrade, or replay older Build 2→3→4 migrations on the iPhone 15 Pro.
 - Sign in with a test player. Clear Level 1, continue into Level 2, and verify one combined Arcade Champions result after game over. Repeat with a retry and with direct Level 2 entry and confirm neither produces a ranked campaign result.
 - Earn First Record and exercise a hazard achievement. Repeat the qualifying event and confirm completion is stable. Verify the other five triggers against the achievement table.
 - End an Endless run offline after signing in. Switch to a second player and reconnect, then return to the original player to confirm only that account can sync the queued score. Run once inside a weekly occurrence and once across a rollover using test configuration.
