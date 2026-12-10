@@ -5,29 +5,21 @@
 //  Created by Otis Young on 3/30/25.
 //
 
+import SwiftUI
 import UIKit
-import SpriteKit
 
-class GameViewController: UIViewController {
+struct GameViewControllerWrapper: UIViewControllerRepresentable {
+    @Environment(\.dismiss) private var dismiss
+    let mode: GameMode
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
+    init(mode: GameMode = .level(1)) { self.mode = mode }
 
-        // Create the SKView
-        let skView = SKView(frame: self.view.frame)
-
-        // Create and configure the GameScene
-        let scene = GameScene(size: skView.frame.size)
-        scene.scaleMode = .resizeFill
-
-        // Present the scene
-        skView.presentScene(scene)
-
-        // Add the SKView as a subview
-        self.view.addSubview(skView)
+    func makeUIViewController(context: Context) -> GameViewController {
+        let controller = GameViewController(mode: mode)
+        controller.onExit = { dismiss() }
+        return controller
     }
 
-    override var prefersStatusBarHidden: Bool {
-        return true
+    func updateUIViewController(_ uiViewController: GameViewController, context: Context) {
     }
 }
