@@ -87,3 +87,9 @@ Configure Google Play Games Services authentication, three equivalent leaderboar
 - Earn First Record and exercise a hazard achievement. Repeat the qualifying event and confirm completion is stable. Verify the other five triggers against the achievement table.
 - End an Endless run offline after signing in. Switch to a second player and reconnect, then return to the original player to confirm only that account can sync the queued score. Run once inside a weekly occurrence and once across a rollover using test configuration.
 - On physical iPhone and iPad, review landscape layout, pause and resume, app backgrounding, interruption recovery, and audible menu/gameplay music with player-enabled sound at normal volume. Capture screenshots from the accepted build.
+
+### Mac follow-on
+
+Keep Mac Catalyst and the Apple silicon iOS-on-Mac destination disabled for the iPhone and iPad release. If Mac is approved, first enable iOS-on-Mac in an isolated development configuration and run the existing iPad interface on Apple silicon. Check click and trackpad click-drag against the existing tap and drag behavior. If the system's touch mappings miss a gesture, translate pointer input into the existing bounded catcher movement. Use the current gameplay input and timing rules.
+
+Give menu and stage controls visible keyboard focus and support Tab, Shift-Tab, Return, and Escape. Add arrow-key catcher movement with key-up and focus-loss handling, and route Escape to the existing pause action. Test minimum and expanded windows, focus changes, and resizing mid-stage with scores and lives preserved. Use window geometry for the adaptive layout. Evaluate Catalyst separately if iOS-on-Mac cannot meet these requirements or a dedicated macOS build is desired. Confirm public Mac availability separately in App Store Connect.

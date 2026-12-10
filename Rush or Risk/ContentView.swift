@@ -9,32 +9,34 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                ZStack {
-                    MenuBackground()
-                    if geometry.size.width > geometry.size.height {
-                        HStack(spacing: 34) {
-                            menuBranding
-                                .frame(maxWidth: .infinity)
-                            ScrollView {
-                                menuActions
-                                    .padding(.vertical, 12)
-                            }
-                            .scrollIndicators(.hidden)
-                            .frame(maxWidth: 390)
-                        }
-                        .padding(.horizontal, max(24, geometry.safeAreaInsets.leading + 16))
-                    } else {
+                if geometry.size.width > geometry.size.height {
+                    HStack(spacing: 34) {
+                        menuBranding
+                            .frame(maxWidth: .infinity)
                         ScrollView {
-                            VStack(spacing: 24) {
-                                menuBranding
-                                menuActions
-                            }
-                            .padding(.horizontal, 26)
-                            .padding(.vertical, 24)
+                            menuActions
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .frame(minHeight: geometry.size.height)
                         }
+                        .frame(maxWidth: 390)
+                    }
+                    .frame(maxWidth: 860)
+                    .padding(.horizontal, 24)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 24) {
+                            menuBranding
+                            menuActions
+                        }
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 24)
+                        .frame(maxWidth: .infinity)
                     }
                 }
             }
+            .background { MenuBackground().ignoresSafeArea() }
             .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 highestUnlocked = ProgressStore().highestUnlockedLevel
@@ -61,6 +63,8 @@ struct ContentView: View {
             Text("RUSH & RISK").font(.system(size: 40, weight: .black, design: .rounded)).foregroundStyle(.white).shadow(radius: 8)
             Text("DETROIT ARCADE MIX").font(.headline).tracking(4).foregroundStyle(.cyan)
         }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var menuActions: some View {
@@ -85,10 +89,17 @@ struct ContentView: View {
 
 struct MenuBackground: View {
     var body: some View {
-        ZStack {
-            Image("RushorRiskHome").resizable().scaledToFill().ignoresSafeArea().accessibilityHidden(true)
-            LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.88)], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+        GeometryReader { geometry in
+            Image("RushorRiskHome")
+                .resizable()
+                .scaledToFill()
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
+                .overlay {
+                    LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.88)], startPoint: .top, endPoint: .bottom)
+                }
         }
+        .accessibilityHidden(true)
     }
 }
 
@@ -96,7 +107,10 @@ private extension View {
     func menuButton(primary: Bool = false, disabled: Bool = false) -> some View {
         self.font(.system(size: 18, weight: .heavy, design: .rounded))
             .foregroundStyle(disabled ? .gray : .white)
-            .frame(maxWidth: 350).frame(height: 46)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(maxWidth: 350, minHeight: 46)
             .background(primary ? Color.blue.opacity(0.95) : Color.black.opacity(0.72))
             .clipShape(RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(disabled ? .gray : .white.opacity(0.8), lineWidth: 1.5))
@@ -119,7 +133,12 @@ struct LevelSelectView: View {
                                 FullScreenGameLink(mode: .level(level.id)) {
                                     levelCard(level, locked: false)
                                 }
-                            } else { levelCard(level, locked: true) }
+                                .accessibilityLabel("Level \(level.id), \(level.theme.rawValue), \(level.objectiveText)")
+                            } else {
+                                levelCard(level, locked: true)
+                                    .accessibilityElement(children: .ignore)
+                                    .accessibilityLabel("Level \(level.id), \(level.theme.rawValue), locked")
+                            }
                         }
                     }
                 }.padding(.horizontal).padding(.bottom)
@@ -131,10 +150,16 @@ struct LevelSelectView: View {
         VStack(spacing: 3) {
             Image(systemName: locked ? "lock.fill" : "music.note").font(.title2)
             Text("\(level.id)").font(.title.bold())
-            Text(level.theme.rawValue).font(.caption2).lineLimit(1)
-        }.foregroundStyle(locked ? .gray : .white).frame(maxWidth: .infinity).frame(height: 88)
-            .background(locked ? Color.gray.opacity(0.15) : Color.blue.opacity(0.55)).clipShape(RoundedRectangle(cornerRadius: 14))
-            .accessibilityLabel(locked ? "Level \(level.id), locked" : "Level \(level.id), \(level.theme.rawValue), \(level.objectiveText)")
+            Text(level.theme.rawValue)
+                .font(.caption2)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(6)
+        .foregroundStyle(locked ? .gray : .white)
+        .frame(maxWidth: .infinity, minHeight: 88)
+        .background(locked ? Color.gray.opacity(0.15) : Color.blue.opacity(0.55))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }
 
