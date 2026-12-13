@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GameCoreTest {
-    @Test fun sharedReplayFixturesMatchSwiftRules() {
-        val lines = javaClass.getResourceAsStream("/ios-replay-v1.csv")!!.bufferedReader().readLines().drop(1)
+    @Test fun androidReplayFixturesMatchApprovedOpeningPace() {
+        val lines = javaClass.getResourceAsStream("/android-replay-v2.csv")!!.bufferedReader().readLines().drop(1)
         for (line in lines) {
             val f=line.split(','); val s=GameSession(Level.get(f[1].toInt()),f[0]=="endless"); s.start()
             for (action in f[2]) s.resolve(action=='C')
@@ -16,22 +16,33 @@ class GameCoreTest {
             assertEquals(line,f[7].toDouble(),s.slowRemaining,.001)
         }
     }
-    @Test fun campaignMatchesSwiftFixture() {
+    @Test fun allTwentyLevelDefinitionsMatchGoldenFixture() {
         assertEquals(20,Level.all.size)
-        assertEquals(listOf(10,14,18,20,24,35,28,32,45,32,34,42,34,36,45,38,40,50,44,60),Level.all.map { it.target })
-        assertEquals(listOf(6,9,12,15,18,20),Level.all.filter { it.objective==Objective.SURVIVAL }.map { it.number })
-        assertEquals(.54,Level.get(20).spawnInterval,.00001)
-        assertEquals(3,Level.get(20).maximumRecords)
+        val lines=javaClass.getResourceAsStream("/android-levels-v2.csv")!!.bufferedReader().readLines().drop(1)
+        for (line in lines) {
+            val f=line.split(','); val level=Level.get(f[0].toInt())
+            assertEquals(line,f[1].toInt(),level.target)
+            assertEquals(line,Objective.valueOf(f[2]),level.objective)
+            assertEquals(line,f[3].toDouble(),level.spawnInterval,.00001)
+            assertEquals(line,f[4].toDouble(),level.recordSpeed,.00001)
+            assertEquals(line,f[5].toDouble(),level.bossSpeed,.00001)
+            assertEquals(line,f[6].toInt(),level.maximumRecords)
+            assertEquals(line,f[7].toInt(),level.completionBonus)
+        }
     }
     @Test fun scoringPowerUpsAndCompletionMatchSwift() {
-        val s=GameSession(Level.get(1)); s.start()
+        val s=GameSession(Level.get(3)); s.start()
         repeat(8) { s.resolve(true) }
         assertEquals(90,s.score) // 7 x 10 + 1 x 20
         assertEquals(2,s.multiplier)
         repeat(2) { s.resolve(true) }
         assertTrue(s.shield)
-        assertEquals(Phase.COMPLETE,s.phase)
-        assertEquals(280,s.score) // 130 catches + 150 perfect stage bonus
+        assertEquals(Phase.PLAYING,s.phase)
+        assertEquals(130,s.score)
+        val opening=GameSession(Level.get(1)); opening.start()
+        repeat(6) { opening.resolve(true) }
+        assertEquals(Phase.COMPLETE,opening.phase)
+        assertEquals(210,opening.score)
     }
     @Test fun shieldAbsorbsMissAndSlowMotionExpires() {
         val s=GameSession(Level.get(6)); s.start()
@@ -54,6 +65,38 @@ class GameCoreTest {
         val d=SpawnDirector(); val l=Level.get(7)
         assertEquals(listOf(Spawn(.28),Spawn(.72,.16)),d.next(l))
         assertEquals(listOf(Spawn(.35),Spawn(.65,.28)),d.next(l))
+    }
+    @Test fun throwingStartsAtTheCharacterAndRespectsRecordLimit() {
+        val engine=GameEngine(GameSession(Level.get(1)))
+        engine.arenaWidthPx=1500.0; engine.arenaHeightPx=600.0; engine.bossHeightPx=100.0
+        repeat(8) { engine.tick(.1) }
+        assertEquals(1,engine.records.size)
+        val record=engine.records.first()
+        assertEquals(engine.boss,record.launchX,.001)
+        assertTrue(record.y<.85)
+        assertTrue(record.y>.70)
+    }
+    @Test fun seededHazardsMatchSourceSafetyBounds() {
+        assertFalse(WindSpec.enabled(4)); assertTrue(WindSpec.enabled(5))
+        assertFalse(BirdSpec.enabled(3)); assertTrue(BirdSpec.enabled(4))
+        assertFalse(QuakeSpec.enabled(9)); assertTrue(QuakeSpec.enabled(10))
+        val w1=WindDirector(55UL).next(20)!!; val w2=WindDirector(55UL).next(20)!!
+        assertEquals(w1,w2)
+        assertEquals(0.0,WindSpec.step(w1,.12,.1),.0001)
+        assertTrue(WindSpec.step(w1,.8,.1).let { kotlin.math.abs(it) } <= .0341)
+        val b1=BirdDirector(42UL).next(10)!!; val b2=BirdDirector(42UL).next(10)!!
+        assertEquals(b1,b2)
+        assertTrue(b1.x(0.0)<0 || b1.x(0.0)>1)
+        val q=QuakeSpec.forLevel(20)!!
+        assertEquals(0.0,q.offset(q.duration/2,true),.0001)
+        assertEquals(0.0,q.offset(q.duration+1),.0001)
+        val recovery=HazardRecovery()
+        assertTrue(recovery.begin(HazardKind.WIND))
+        assertFalse(recovery.begin(HazardKind.BIRD))
+        recovery.finish(HazardKind.WIND,1200.0)
+        assertFalse(recovery.begin(HazardKind.BIRD))
+        recovery.advance(2.0)
+        assertTrue(recovery.begin(HazardKind.BIRD))
     }
     @Test fun playGamesPlanHasThreeBoardsAndSevenAchievements() {
         assertEquals(3,PlayGamesPlan.leaderboards.distinct().size)

@@ -2,6 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
 android {
     namespace = "com.otisexecutionsystems.rushorrisk"
+    buildFeatures { buildConfig = true }
     compileSdk = 36
     defaultConfig {
         applicationId = "com.otisexecutionsystems.rushorrisk"
@@ -19,4 +20,6 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
 }

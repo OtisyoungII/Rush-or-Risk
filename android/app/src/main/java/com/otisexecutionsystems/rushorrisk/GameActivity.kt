@@ -5,10 +5,15 @@ import android.content.Context
 import android.graphics.*
 import android.media.MediaPlayer
 import android.os.Bundle
+import android.util.Log
 import android.view.*
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeProvider
 import kotlin.math.*
 
 class GameActivity : Activity() {
+    private data class VirtualControl(val id: Int,val label: String,val bounds: RectF,val enabled: Boolean=true)
     private lateinit var game: ArcadeView
     private var music: MediaPlayer? = null
     private val prefs by lazy { getSharedPreferences("rushrisk.android.v1", MODE_PRIVATE) }
@@ -18,7 +23,9 @@ class GameActivity : Activity() {
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
         game = ArcadeView(this)
         setContentView(game)
-        playMusic("MenuLoop.wav")
+        if (BuildConfig.DEBUG && intent.hasExtra("qualificationStage"))
+            game.startQualification(intent.getIntExtra("qualificationStage",1),intent.getBooleanExtra("qualificationEndless",false))
+        else playMusic("MenuLoop.wav")
     }
     fun playMusic(file: String) {
         music?.release(); music = null
@@ -29,8 +36,10 @@ class GameActivity : Activity() {
             fd.close()
         } catch (_: Exception) { music?.release(); music = null }
     }
-    override fun onPause() { super.onPause(); game.pauseForBackground(); music?.pause() }
-    override fun onResume() { super.onResume(); if (prefs.getBoolean("music",false)) music?.start() }
+    private fun pauseMusic() { music?.pause() }
+    private fun resumeMusic() { if (prefs.getBoolean("music",false)) music?.start() }
+    override fun onPause() { super.onPause(); game.pauseForBackground(); pauseMusic() }
+    override fun onResume() { super.onResume(); if (::game.isInitialized && game.shouldMusicPlay()) resumeMusic() }
     override fun onDestroy() { music?.release(); super.onDestroy() }
     @Deprecated("Deprecated in Java") override fun onBackPressed() { game.back() }
 
@@ -45,13 +54,26 @@ class GameActivity : Activity() {
         private var selectedLevel = 1
         private var lastFrame = 0L
         private var endRecorded = false
+        private var qualification = false
+        private var lastQualificationCue = ""
         private val playGames = PlayGamesEvents(DeferredPlayGamesGateway())
+        private val minimumTouch get() = 48f * resources.displayMetrics.density
+        fun shouldMusicPlay() = !qualification && (screen != "game" || engine?.session?.phase == Phase.PLAYING)
+        fun startQualification(level: Int,endless: Boolean) {
+            if (!BuildConfig.DEBUG) return
+            qualification=true
+            selectedLevel=level.coerceIn(1,20)
+            engine=GameEngine(GameSession(Level.get(selectedLevel),endless,999))
+            screen="game"; endRecorded=false
+            Log.i("RushRiskQualification","start stage=$selectedLevel endless=$endless")
+        }
         private var musicEnabled get() = prefs.getBoolean("music",false)
             set(value) { prefs.edit().putBoolean("music",value).apply(); playMusic(if (screen == "game") "GameplayLoop.wav" else "MenuLoop.wav") }
         private var unlocked get() = prefs.getInt("unlocked",1).coerceIn(1,20)
             set(value) { prefs.edit().putInt("unlocked",value.coerceIn(1,20)).apply() }
         private val endlessUnlocked get() = prefs.getBoolean("completed20",false)
-        init { isFocusable = true; requestFocus(); contentDescription = "Rush or Risk game. Touch to move the catcher. Use Back to pause.";
+        init { isFocusable = true; requestFocus(); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+            contentDescription = "Rush or Risk game. Touch to move the catcher. Use Back to pause.";
             listOf("rushorriskhome","homescreen","backdrop","bossguy","records","arcadecatcher","arcadebirdbody","arcadebirdwing","bomb").forEach { name ->
             try { assets.open("art/$name.png").use { art[name] = BitmapFactory.decodeStream(it) } } catch (_: Exception) {}
         } }
@@ -69,7 +91,10 @@ class GameActivity : Activity() {
             c.drawRoundRect(RectF(x,y,x+w,y+h),12f,12f,paint)
             paint.style = Paint.Style.STROKE; paint.strokeWidth = 2f; paint.color = if (enabled) cyan else Color.GRAY
             c.drawRoundRect(RectF(x,y,x+w,y+h),12f,12f,paint); paint.style = Paint.Style.FILL
-            text(c,label,x+w/2,y+h*.64f,(h*.36f).coerceIn(13f,32f),if (enabled) Color.WHITE else Color.LTGRAY,true,true)
+            val desired=(h*.36f).coerceIn(13f,32f)
+            paint.typeface=Typeface.create("sans-serif",Typeface.BOLD); paint.textSize=desired
+            val fit=min(desired,desired*(w-16f)/paint.measureText(label).coerceAtLeast(1f))
+            text(c,label,x+w/2,y+h*.64f,fit.coerceAtLeast(12f),if (enabled) Color.WHITE else Color.LTGRAY,true,true)
         }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -82,6 +107,10 @@ class GameActivity : Activity() {
                 val before = engine?.session?.caught ?: 0
                 engine?.tick(dt)
                 engine?.let { if (it.session.caught > before) playGames.onCatch(it.session,it) }
+                if (qualification && engine?.hazardCue != lastQualificationCue) {
+                    lastQualificationCue=engine?.hazardCue.orEmpty()
+                    if(lastQualificationCue.isNotBlank()) Log.i("RushRiskQualification","stage=$selectedLevel hazard=$lastQualificationCue")
+                }
                 if (engine?.session?.phase in listOf(Phase.COMPLETE,Phase.GAME_OVER)) finishRun()
             }
             when (screen) {
@@ -97,7 +126,7 @@ class GameActivity : Activity() {
             val compact = h < 420
             text(c,"RUSH OR RISK",w*.5f,h*.24f,(h*.105f).coerceIn(28f,66f),Color.WHITE,true,true)
             text(c,"Catch the records. Survive the chaos.",w*.5f,h*.34f,(h*.035f).coerceAtLeast(14f),cyan,true)
-            val bw = min(w*.30f,h*.30f); val bh = (h*.07f).coerceIn(48f,112f)
+            val bw = min(w*.36f,h*.45f); val bh = max(minimumTouch,h*.07f)
             box(c,w*.5f-bw/2,h*.42f,bw,bh,"PLAY CAMPAIGN")
             box(c,w*.5f-bw/2,h*.42f+bh+12,bw,bh,"ENDLESS MODE",endlessUnlocked)
             box(c,w*.5f-bw/2,h*.42f+2*(bh+12),bw,bh,if (musicEnabled) "MUSIC ON" else "MUSIC OFF")
@@ -119,7 +148,7 @@ class GameActivity : Activity() {
             }
             val level=Level.get(selectedLevel)
             text(c,"Stage ${level.number} · ${level.theme} · ${if (level.objective==Objective.CATCHES) "Catch ${level.target}" else "Survive ${level.target}s"}",w*.5f,h*.90f,(h*.028f).coerceIn(17f,30f),Color.WHITE,true)
-            box(c,8f,8f,80f,36f,"BACK")
+            box(c,8f,8f,minimumTouch,minimumTouch,"BACK")
         }
         private fun drawGame(c: Canvas,w: Float,h: Float) {
             val e=engine ?: return
@@ -131,19 +160,26 @@ class GameActivity : Activity() {
             val font=(hud*.29f).coerceIn(15f,38f)
             text(c,"SCORE ${s.score}",12f,hud*.43f,font,Color.WHITE,bold=true)
             text(c,if (s.endless) "ENDLESS" else "STAGE ${s.level.number}",w*.5f,hud*.43f,font,cyan,true,true)
-            text(c,"LIVES ${s.lives}",w-270f,hud*.43f,font,gold,bold=true)
+            text(c,if(qualification) "LIVES ∞" else "LIVES ${s.lives}",w-270f,hud*.43f,font,gold,bold=true)
             text(c,"COMBO ${s.streak}  x${s.multiplier}",12f,hud*.85f,font*.8f,gold)
             text(c,if (s.endless) "BEST ${prefs.getInt("endlessBest",0)}" else "${s.progress}/${s.level.target} ${if (s.level.objective==Objective.CATCHES) "CATCHES" else "SECONDS"}",w*.5f,hud*.85f,font*.8f,Color.WHITE,true)
-            box(c,w-90f,hud*.52f,80f,hud*.42f,"II")
+            box(c,w-minimumTouch-10f,(hud-minimumTouch)/2,minimumTouch,minimumTouch,"II")
             val top = hud+10f; val bottom=h-14f; val arena=bottom-top
+            if (qualification) text(c,"DEBUG QUALIFICATION",12f,h-18f,(h*.022f).coerceIn(12f,20f),Color.WHITE)
             e.arenaHeightPx = arena.toDouble()
             e.arenaWidthPx = w.toDouble()
-            val bossW=(h*.19f).coerceIn(75f,220f); image(c,"bossguy",w*(e.boss+e.quake).toFloat()-bossW/2,top,bossW,bossW*.85f)
+            val bossW=(h*.19f).coerceIn(75f,220f); e.bossHeightPx=(bossW*.85f).toDouble()
+            image(c,"bossguy",w*(e.boss+e.quake).toFloat()-bossW/2,top,bossW,bossW*.85f)
             for (r in e.records) if (r.pending<=0) { val size=(arena*.09f).coerceIn(28f,90f); image(c,"records",w*r.x.toFloat()-size/2,top+arena*(1-r.y).toFloat()-size/2,size,size) }
             val catchW=(w*.17f).coerceIn(90f,300f); val catchH=(arena*.13f).coerceIn(28f,100f)
             image(c,"arcadecatcher",w*e.catcher.toFloat()-catchW/2,bottom-catchH,catchW,catchH)
             if (s.shield) { paint.color=cyan; paint.style=Paint.Style.STROKE; paint.strokeWidth=3f; c.drawRoundRect(RectF(w*e.catcher.toFloat()-catchW/2,bottom-catchH,w*e.catcher.toFloat()+catchW/2,bottom),12f,12f,paint); paint.style=Paint.Style.FILL }
-            if (e.birdX >= 0) image(c,"arcadebirdbody",w*e.birdX.toFloat()-35f,top+arena*.3f,70f,50f)
+            if (e.birdX >= 0) {
+                val birdY=top+arena*(1-e.birdY).toFloat()
+                image(c,"arcadebirdwing",w*e.birdX.toFloat()-48f,birdY-22f,42f,35f)
+                image(c,"arcadebirdbody",w*e.birdX.toFloat()-35f,birdY-25f,70f,50f)
+                image(c,"arcadebirdwing",w*e.birdX.toFloat()+6f,birdY-22f,42f,35f)
+            }
             if (e.hazardCue.isNotBlank()) text(c,e.hazardCue,w*.5f,h*.43f,24f,gold,true,true)
             if (s.powerCue.isNotBlank()) text(c,s.powerCue,w*.5f,h*.58f,21f,cyan,true,true)
             if (s.phase != Phase.PLAYING) {
@@ -151,7 +187,7 @@ class GameActivity : Activity() {
                 val label=when(s.phase){Phase.PAUSED->"PAUSED";Phase.COMPLETE->"STAGE COMPLETE";Phase.GAME_OVER->"GAME OVER";else->"READY"}
                 text(c,label,w*.5f,h*.38f,(h*.1f).coerceIn(29f,54f),cyan,true,true)
                 text(c,"SCORE ${s.score}",w*.5f,h*.49f,22f,Color.WHITE,true)
-                val bw=min(w*.27f,230f); val bh=(h*.12f).coerceIn(42f,65f)
+                val bw=min(w*.27f,230f); val bh=max(minimumTouch,h*.09f)
                 box(c,w*.5f-bw-8,h*.58f,bw,bh,if(s.phase==Phase.PAUSED) "RESUME" else if(s.phase==Phase.COMPLETE && s.level.number<20) "NEXT STAGE" else "RETRY")
                 box(c,w*.5f+8,h*.58f,bw,bh,"MENU")
             }
@@ -161,6 +197,10 @@ class GameActivity : Activity() {
             if (endRecorded) return
             endRecorded=true
             val s=engine?.session ?: return
+            if (qualification) {
+                Log.i("RushRiskQualification","finish stage=$selectedLevel phase=${s.phase} score=${s.score}")
+                return
+            }
             if (s.phase==Phase.COMPLETE) { unlocked=max(unlocked,min(20,s.level.number+1)); if (s.level.number==20) prefs.edit().putBoolean("completed20",true).apply() }
             var campaignTotal=prefs.getInt("campaignTotal",0)
             if (s.phase==Phase.COMPLETE && s.level.number==prefs.getInt("campaignNext",1)) {
@@ -173,41 +213,130 @@ class GameActivity : Activity() {
             prefs.edit().putInt("bestCombo",max(prefs.getInt("bestCombo",0),s.highestCombo)).apply()
         }
         fun pauseForBackground() { engine?.session?.pause(); invalidate() }
-        fun back() { if (screen=="game") engine?.session?.pause() else if(screen=="levels") screen="home" else super@GameActivity.onBackPressed() }
+        fun back() {
+            if (screen=="game") { engine?.session?.pause(); pauseMusic() }
+            else if(screen=="levels") screen="home"
+            else super@GameActivity.onBackPressed()
+        }
+        private fun virtualControls(): List<VirtualControl> {
+            val w=width.toFloat(); val h=height.toFloat()
+            if (w<=0 || h<=0) return emptyList()
+            return when(screen) {
+                "home" -> {
+                    val bw=min(w*.36f,h*.45f); val bh=max(minimumTouch,h*.07f)
+                    listOf("Play campaign","Endless mode","Toggle music").mapIndexed { i,label ->
+                        val y=h*.42f+i*(bh+12)
+                        VirtualControl(i+1,label,RectF(w*.5f-bw/2,y,w*.5f+bw/2,y+bh),i!=1 || endlessUnlocked)
+                    }
+                }
+                "levels" -> {
+                    val cols=if(w/h>1.7) 10 else 5; val rows=20/cols; val gap=8f
+                    val cw=min((w-32f-(cols-1)*gap)/cols,h*.18f); val ch=min((h*.52f-(rows-1)*gap)/rows,180f)
+                    val sx=(w-(cols*cw+(cols-1)*gap))/2; val sy=h*.25f
+                    listOf(VirtualControl(7,"Back to menu",RectF(8f,8f,8f+minimumTouch,8f+minimumTouch)))+
+                        (1..20).map { n ->
+                            val col=(n-1)%cols; val row=(n-1)/cols; val x=sx+col*(cw+gap); val y=sy+row*(ch+gap)
+                            val level=Level.get(n)
+                            VirtualControl(100+n,"Stage $n, ${level.theme}, ${if(level.objective==Objective.CATCHES) "catch ${level.target}" else "survive ${level.target} seconds"}${if(n>unlocked) ", locked" else ""}",
+                                RectF(x,y,x+cw,y+ch),n<=unlocked)
+                        }
+                }
+                "game" -> {
+                    val s=engine?.session ?: return emptyList()
+                    if(s.phase==Phase.PLAYING) {
+                        val hud=(h*.16f).coerceIn(60f,130f)
+                        listOf(VirtualControl(4,"Pause game",RectF(w-minimumTouch-10f,(hud-minimumTouch)/2,w-10f,(hud+minimumTouch)/2)))
+                    } else {
+                        val bw=min(w*.27f,230f); val bh=max(minimumTouch,h*.09f); val y=h*.58f
+                        listOf(VirtualControl(5,if(s.phase==Phase.PAUSED) "Resume game" else if(s.phase==Phase.COMPLETE && s.level.number<20) "Next stage" else "Retry stage",
+                            RectF(w*.5f-bw-8,y,w*.5f-8,y+bh)),
+                            VirtualControl(6,"Main menu",RectF(w*.5f+8,y,w*.5f+bw+8,y+bh)))
+                    }
+                }
+                else -> emptyList()
+            }
+        }
+        private val accessibilityNodes by lazy { object: AccessibilityNodeProvider() {
+            override fun createAccessibilityNodeInfo(virtualViewId: Int): AccessibilityNodeInfo? {
+                if(virtualViewId==View.NO_ID) return AccessibilityNodeInfo.obtain().apply {
+                    setSource(this@ArcadeView); setParent(this@ArcadeView.parent as View)
+                    className="android.view.View"; packageName=context.packageName
+                    contentDescription="Rush or Risk. ${if(screen=="game") "Touch and drag to move the catcher" else "Choose a control"}."
+                    isVisibleToUser=true; isFocusable=true; isEnabled=true
+                    setBoundsInParent(Rect(left,top,right,bottom))
+                    val location=IntArray(2); getLocationOnScreen(location)
+                    setBoundsInScreen(Rect(location[0],location[1],location[0]+width,location[1]+height))
+                    virtualControls().forEach { addChild(this@ArcadeView,it.id) }
+                }
+                val control=virtualControls().firstOrNull { it.id==virtualViewId } ?: return null
+                return AccessibilityNodeInfo.obtain().apply {
+                    setSource(this@ArcadeView,control.id); setParent(this@ArcadeView)
+                    packageName=context.packageName; className="android.widget.Button"
+                    contentDescription=control.label; isEnabled=control.enabled; isClickable=control.enabled
+                    isFocusable=true; isVisibleToUser=true
+                    if(control.enabled) addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK)
+                    val b=control.bounds
+                    setBoundsInParent(Rect(b.left.toInt(),b.top.toInt(),b.right.toInt(),b.bottom.toInt()))
+                    val location=IntArray(2); getLocationOnScreen(location)
+                    setBoundsInScreen(Rect(b.left.toInt()+location[0],b.top.toInt()+location[1],b.right.toInt()+location[0],b.bottom.toInt()+location[1]))
+                }
+            }
+            override fun performAction(virtualViewId: Int,action: Int,arguments: Bundle?): Boolean {
+                val control=virtualControls().firstOrNull { it.id==virtualViewId && it.enabled } ?: return false
+                if(action!=AccessibilityNodeInfo.ACTION_CLICK) return false
+                val now=android.os.SystemClock.uptimeMillis()
+                val tap=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,control.bounds.centerX(),control.bounds.centerY(),0)
+                try { onTouchEvent(tap) } finally { tap.recycle() }
+                return true
+            }
+        } }
+        override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = accessibilityNodes
+        override fun performClick(): Boolean { super.performClick(); return true }
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (event.action != MotionEvent.ACTION_DOWN && event.action != MotionEvent.ACTION_MOVE) return true
             val x=event.x; val y=event.y; val w=width.toFloat(); val h=height.toFloat()
             if (screen=="home" && event.action==MotionEvent.ACTION_DOWN) {
-                val bh=(h*.07f).coerceIn(48f,112f)
-                if (y in h*.42f..h*.42f+bh) screen="levels"
-                else if (y in h*.42f+bh+12..h*.42f+2*bh+12 && endlessUnlocked) start(20,true)
-                else if (y in h*.42f+2*(bh+12)..h*.42f+3*bh+24) musicEnabled=!musicEnabled
+                val bh=max(minimumTouch,h*.07f); val bw=min(w*.36f,h*.45f)
+                if (x in w*.5f-bw/2..w*.5f+bw/2) {
+                    if (y in h*.42f..h*.42f+bh) screen="levels"
+                    else if (y in h*.42f+bh+12..h*.42f+2*bh+12 && endlessUnlocked) start(20,true)
+                    else if (y in h*.42f+2*(bh+12)..h*.42f+3*bh+24) musicEnabled=!musicEnabled
+                }
             } else if (screen=="levels" && event.action==MotionEvent.ACTION_DOWN) {
-                if (x<95 && y<55) screen="home" else {
+                if (x in 8f..8f+minimumTouch && y in 8f..8f+minimumTouch) screen="home" else {
                     val cols=if(w/h>1.7) 10 else 5; val rows=20/cols; val gap=8f
                     val cw=min((w-32f-(cols-1)*gap)/cols,h*.18f); val ch=min((h*.52f-(rows-1)*gap)/rows,180f)
                     val sx=(w-(cols*cw+(cols-1)*gap))/2; val sy=h*.25f
                     val col=((x-sx)/(cw+gap)).toInt(); val row=((y-sy)/(ch+gap)).toInt(); val n=row*cols+col+1
-                    if (col in 0 until cols && row in 0 until rows && n in 1..unlocked && x<=sx+col*(cw+gap)+cw && y<=sy+row*(ch+gap)+ch) start(n)
+                    if (col in 0 until cols && row in 0 until rows && n in 1..unlocked &&
+                        x in sx+col*(cw+gap)..sx+col*(cw+gap)+cw && y in sy+row*(ch+gap)..sy+row*(ch+gap)+ch) start(n)
                 }
             } else if (screen=="game") {
                 val s=engine?.session ?: return true
-                if (s.phase==Phase.PLAYING) { if (event.action==MotionEvent.ACTION_DOWN && x>w-90 && y<h*.17f) s.pause() else engine?.move((x/w).toDouble()) }
+                if (s.phase==Phase.PLAYING) {
+                    if (event.action==MotionEvent.ACTION_DOWN && x>=w-minimumTouch-10f && y <= max(minimumTouch,h*.16f)) { s.pause(); pauseMusic() }
+                    else engine?.move((x/w).toDouble())
+                }
                 else if (event.action==MotionEvent.ACTION_DOWN) {
                     val bw=min(w*.27f,230f)
-                    if (y in h*.58f..h*.58f+(h*.12f).coerceIn(42f,65f)) {
-                        if (x in w*.5f-bw-8..w*.5f-8) { if (s.phase==Phase.PAUSED) s.resume() else start(if (s.phase==Phase.COMPLETE && s.level.number<20) s.level.number+1 else s.level.number,s.endless) }
+                    if (y in h*.58f..h*.58f+max(minimumTouch,h*.09f)) {
+                        if (x in w*.5f-bw-8..w*.5f-8) { if (s.phase==Phase.PAUSED) { s.resume(); resumeMusic() } else start(if (s.phase==Phase.COMPLETE && s.level.number<20) s.level.number+1 else s.level.number,s.endless) }
                         else if (x in w*.5f+8..w*.5f+bw+8) { screen="home"; playMusic("MenuLoop.wav") }
                     }
                 }
             }
+            if(event.action==MotionEvent.ACTION_DOWN) { performClick(); sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) }
             invalidate(); return true
         }
         override fun onKeyDown(keyCode: Int,event: android.view.KeyEvent): Boolean {
             if (screen=="game") {
                 if (keyCode==android.view.KeyEvent.KEYCODE_DPAD_LEFT) { engine?.move((engine?.target ?: .5)-.08); return true }
                 if (keyCode==android.view.KeyEvent.KEYCODE_DPAD_RIGHT) { engine?.move((engine?.target ?: .5)+.08); return true }
-                if (keyCode==android.view.KeyEvent.KEYCODE_BUTTON_START || keyCode==android.view.KeyEvent.KEYCODE_SPACE) { if(engine?.session?.phase==Phase.PLAYING) engine?.session?.pause() else engine?.session?.resume(); return true }
+                if (keyCode==android.view.KeyEvent.KEYCODE_BUTTON_START || keyCode==android.view.KeyEvent.KEYCODE_SPACE) {
+                    if(engine?.session?.phase==Phase.PLAYING) { engine?.session?.pause(); pauseMusic() }
+                    else { engine?.session?.resume(); resumeMusic() }
+                    return true
+                }
             }
             return super.onKeyDown(keyCode,event)
         }

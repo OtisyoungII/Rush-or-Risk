@@ -8,17 +8,17 @@ enum class Phase { READY, PLAYING, PAUSED, COMPLETE, GAME_OVER }
 
 data class Level(val number: Int, val theme: String, val objective: Objective, val target: Int,
                  val patterns: List<Pattern>) {
-    val spawnInterval = if (number <= 5) listOf(1.15, 1.10, 1.06, 1.02, 1.00)[number - 1]
+    val spawnInterval = if (number <= 5) listOf(.75, .68, 1.06, 1.02, 1.00)[number - 1]
         else max(0.48, 1.32 - min(number - 1, 12) * 0.065)
-    val recordSpeed = min(520.0, 205.0 + min(number - 1, 12) * 24.0)
-    val bossSpeed = min(270.0, 110.0 + min(number - 1, 12) * 13.0)
+    val recordSpeed = if (number == 1) 340.0 else if (number == 2) 380.0 else min(520.0, 205.0 + min(number - 1, 12) * 24.0)
+    val bossSpeed = if (number == 1) 160.0 else if (number == 2) 180.0 else min(270.0, 110.0 + min(number - 1, 12) * 13.0)
     val maximumRecords = if (number < 4) 1 else if (number < 12) 2 else 3
     val completionBonus = number * 100
     companion object {
         private fun row(n: Int, theme: String, objective: Objective, target: Int, vararg p: Pattern) = Level(n, theme, objective, target, p.toList())
         val all = listOf(
-            row(1,"Warm Up",Objective.CATCHES,10,Pattern.SINGLE,Pattern.ALTERNATING,Pattern.SWEEP),
-            row(2,"Warm Up",Objective.CATCHES,14,Pattern.ALTERNATING,Pattern.SINGLE,Pattern.SWEEP),
+            row(1,"Warm Up",Objective.CATCHES,6,Pattern.SINGLE,Pattern.ALTERNATING,Pattern.SWEEP),
+            row(2,"Warm Up",Objective.CATCHES,8,Pattern.ALTERNATING,Pattern.SINGLE,Pattern.SWEEP),
             row(3,"Warm Up",Objective.CATCHES,18,Pattern.ALTERNATING,Pattern.SWEEP,Pattern.SINGLE),
             row(4,"Finding the Beat",Objective.CATCHES,20,Pattern.ALTERNATING,Pattern.SWEEP),
             row(5,"Finding the Beat",Objective.CATCHES,24,Pattern.SWEEP,Pattern.STAGGERED),
@@ -62,10 +62,10 @@ class SpawnDirector {
     }
 }
 
-class GameSession(val level: Level, val endless: Boolean = false) {
+class GameSession(val level: Level, val endless: Boolean = false, maximumLives: Int = 3) {
     var phase = Phase.READY; private set
     var score = 0; private set
-    var lives = 3; private set
+    var lives = maximumLives.coerceAtLeast(1); private set
     var streak = 0; private set
     var highestCombo = 0; private set
     var caught = 0; private set
@@ -115,27 +115,37 @@ class GameSession(val level: Level, val endless: Boolean = false) {
     }
 }
 
-data class Record(var x: Double, var y: Double, var pending: Double = 0.0, var carried: Boolean = false)
+data class Record(var x: Double, var y: Double, var pending: Double = 0.0, var carried: Boolean = false,
+                  var targetX: Double = x, var launchX: Double = x, var flightAge: Double = 0.0,
+                  var releaseGrace: Double = 0.0)
 class GameEngine(val session: GameSession) {
     val records = mutableListOf<Record>()
     var arenaHeightPx = 650.0
     var arenaWidthPx = 1200.0
+    var bossHeightPx = 120.0
     private val spawner = SpawnDirector()
     var catcher = .5; private set
     var target = .5; private set
     var boss = .5; private set
     private var bossDirection = 1.0
     var birdX = -.2; private set
+    var birdY = .65; private set
     var quake = 0.0; private set
     var hazardCue = ""; private set
     private var spawnClock = 0.0
-    private var windClock = 0.0
-    private var birdClock = 0.0
-    private var quakeClock = 0.0
+    private var windCountdown = 6.0
+    private var birdCountdown = 8.0
+    private var quakeCountdown = 15.0
     private var windElapsed = 0.0
     private var birdElapsed = 0.0
     private var quakeElapsed = 0.0
-    private var windDirection = 1.0
+    private var windSpec: WindSpec? = null
+    private var birdSpec: BirdSpec? = null
+    private var quakeSpec: QuakeSpec? = null
+    private val windDirector = WindDirector(session.level.number.toULong()*0xA11CE5EDUL)
+    private val birdDirector = BirdDirector(session.level.number.toULong()*0xB1AD5EEDUL)
+    private val recovery = HazardRecovery()
+    private var birdDidInteract = false
     private var carried: Record? = null
     var windCatches = 0; private set
     var birdCatches = 0; private set
@@ -160,61 +170,108 @@ class GameEngine(val session: GameSession) {
         if (spawnClock >= interval) {
             spawnClock -= interval
             val cap = if (session.endless) if (session.elapsed >= 90) 2 else 1 else session.level.maximumRecords
-            if (records.size < cap) spawner.next(session.level).forEach { records.add(Record(it.x, 1.0, it.delay + if (it.fakeout) .32 else 0.0)) }
+            if (records.size < cap) spawner.next(session.level).take(cap-records.size).forEach {
+                val destination = (boss + (it.x-.5)*.8).coerceIn(.07,.93)
+                records.add(Record(boss, 1.0-bossHeightPx*.8/arenaHeightPx, it.delay + if (it.fakeout) .32 else 0.0,
+                    targetX = destination, launchX = boss))
+            }
         }
         val fall = if (session.endless) 230.0 + min(12,(session.elapsed/15).toInt())*24 else session.level.recordSpeed
         val iterator = records.iterator()
         while (iterator.hasNext()) {
             val record = iterator.next()
-            if (record.pending > 0) { record.pending -= gameStep; continue }
+            if (record.pending > 0) {
+                record.pending -= gameStep
+                if (record.pending <= 0) {
+                    record.x = boss; record.launchX = boss
+                    record.y = 1.0-bossHeightPx*.8/arenaHeightPx
+                }
+                continue
+            }
             if (record.carried) continue
-            record.y -= fall / arenaHeightPx.coerceAtLeast(1.0) * gameStep
-            if (windElapsed in .9..2.7) record.x = (record.x + windDirection * .13 * gameStep * ((record.y-.12)/.28).coerceIn(0.0,1.0)).coerceIn(.05,.95)
+            if (record.flightAge < .34) {
+                record.flightAge += gameStep
+                record.x = record.launchX + (record.targetX-record.launchX)*(record.flightAge/.34).coerceIn(0.0,1.0)
+            }
+            val releaseSpeed = if (record.releaseGrace > 0) .62 else 1.0
+            record.releaseGrace = max(0.0,record.releaseGrace-gameStep)
+            record.y -= fall / arenaHeightPx.coerceAtLeast(1.0) * gameStep * releaseSpeed
+            windSpec?.let { if (windElapsed in it.warning..it.warning+it.duration)
+                record.x = (record.x + WindSpec.step(it,record.y,gameStep)).coerceIn(.05,.95) }
             if (record.y <= .12 && abs(record.x-catcher) <= .105) {
                 iterator.remove(); session.resolve(true)
-                if (windElapsed in .9..2.7) windCatches++
-                if (birdElapsed > 0) birdCatches++
-                if (quakeElapsed in 1.1..2.5) quakeCatches++
+                windSpec?.let { if (windElapsed in it.warning..it.warning+it.duration) windCatches++ }
+                if (birdSpec != null) birdCatches++
+                quakeSpec?.let { if (quakeElapsed in it.warning..it.warning+it.duration) quakeCatches++ }
             } else if (record.y < -.04) { iterator.remove(); session.resolve(false) }
             if (session.phase != Phase.PLAYING) break
         }
     }
     private fun updateHazards(dt: Double) {
         val n = session.level.number
-        if (n >= 5) {
-            windClock += dt
-            val interval = max(7.5,13.5-(n-5)*.32)
-            if (windElapsed == 0.0 && windClock >= interval) { windClock = 0.0; windElapsed = .000001; windDirection *= -1 }
-            if (windElapsed > 0) { windElapsed += dt; hazardCue = if (windElapsed < .9) "WIND INCOMING" else "WIND!"; if (windElapsed >= 2.7) { windElapsed = 0.0; hazardCue = "" } }
-        }
-        if (n >= 4) {
-            birdClock += dt
-            if (birdElapsed == 0.0 && birdClock >= max(8.5,17-(n-4)*.45) && windElapsed == 0.0 && quakeElapsed == 0.0) { birdClock = 0.0; birdElapsed = .000001 }
-            if (birdElapsed > 0) {
-                birdElapsed += dt
-                val duration = max(2.2,3.8-n*.055)
-                val progress = (birdElapsed/duration).coerceIn(0.0,1.0)
-                birdX = -.08 + progress*1.16
-                hazardCue = "BIRD!"
-                if (progress in .42.. .46 && carried == null) {
-                    val near = records.minByOrNull { abs(it.x-birdX) + abs(it.y-.65) }
-                    if (near != null && abs(near.x-birdX) < .18 && abs(near.y-.65) < .22) {
-                        if (n >= 8 && (spawner.wave + n) % 4 == 0) { near.carried = true; carried = near }
-                        else near.x = (near.x + .055).coerceIn(.05,.95)
-                    }
+        recovery.advance(dt)
+        if (WindSpec.enabled(n)) {
+            val active=windSpec
+            if (active != null) {
+                windElapsed += dt
+                hazardCue = if (windElapsed < active.warning) "GUST INCOMING ${if(active.direction<0) "←" else "→"}"
+                    else "WIND ${if(active.direction<0) "←" else "→"}"
+                if (windElapsed >= active.warning+active.duration) {
+                    windSpec=null; windElapsed=0.0; windCountdown=WindSpec.interval(n); hazardCue=""
+                    recovery.finish(HazardKind.WIND,arenaWidthPx)
                 }
-                carried?.let { it.x = birdX; it.y = .65; if (progress >= .55) { it.carried = false; carried = null } }
-                if (progress >= 1) { birdElapsed = 0.0; birdX = -.2; hazardCue = "" }
+            } else {
+                windCountdown -= dt
+                if (windCountdown<=0 && recovery.begin(HazardKind.WIND)) windSpec=windDirector.next(n)
             }
         }
-        if (n >= 10) {
-            quakeClock += dt
-            if (quakeElapsed == 0.0 && quakeClock >= max(14.0,24-(n-10)*.55) && windElapsed == 0.0 && birdElapsed == 0.0) { quakeClock = 0.0; quakeElapsed = .000001 }
-            if (quakeElapsed > 0) {
+        if (BirdSpec.enabled(n)) {
+            val active=birdSpec
+            if (active != null) {
+                birdElapsed += dt
+                val progress=(birdElapsed/active.duration).coerceIn(0.0,1.0)
+                birdX=active.x(birdElapsed); birdY=active.y(birdElapsed)
+                hazardCue="BIRD!"
+                if (!birdDidInteract && progress>=.42) {
+                    birdDidInteract=true
+                    val near=records.filter { hypot((it.x-birdX)*arenaWidthPx,(it.y-birdY)*arenaHeightPx)<=arenaWidthPx*.18 }
+                        .minByOrNull { abs(it.y-birdY) }
+                    if (near != null) {
+                        if (active.carry && abs(near.x-birdX)*arenaWidthPx<70) { near.carried=true; carried=near }
+                        else if (!active.carry) near.x=(near.x-active.side*active.redirect).coerceIn(.05,.95)
+                    }
+                }
+                carried?.let {
+                    it.x=birdX; it.y=birdY-30/arenaHeightPx
+                    if (progress>=.55) { it.carried=false; it.releaseGrace=.65; carried=null }
+                }
+                if (progress>=1) {
+                    carried?.let { it.carried=false; it.releaseGrace=.65 }; carried=null
+                    birdSpec=null; birdElapsed=0.0; birdX=-.2; birdCountdown=BirdSpec.interval(n); hazardCue=""
+                    recovery.finish(HazardKind.BIRD,arenaWidthPx)
+                }
+            } else {
+                birdCountdown -= dt
+                if (birdCountdown<=0 && recovery.begin(HazardKind.BIRD)) {
+                    birdSpec=birdDirector.next(n); birdDidInteract=false
+                }
+            }
+        }
+        if (QuakeSpec.enabled(n)) {
+            val active=quakeSpec
+            if (active != null) {
                 quakeElapsed += dt
-                hazardCue = if (quakeElapsed < 1.1) "EARTHQUAKE INCOMING" else "EARTHQUAKE!"
-                quake = if (quakeElapsed < 1.1) 0.0 else sin(quakeElapsed*PI*9)*.012
-                if (quakeElapsed >= 2.5) { quakeElapsed = 0.0; quake = 0.0; hazardCue = "" }
+                hazardCue=if (quakeElapsed<active.warning) "RUMBLE INCOMING" else "EARTHQUAKE!"
+                val previous=quake
+                quake=if(quakeElapsed<active.warning) 0.0 else active.offset(quakeElapsed-active.warning)
+                catcher=(catcher+(quake-previous)*.35).coerceIn(.07,.93)
+                if (quakeElapsed>=active.warning+active.duration) {
+                    quakeSpec=null; quakeElapsed=0.0; quake=0.0; quakeCountdown=QuakeSpec.interval(n); hazardCue=""
+                    recovery.finish(HazardKind.QUAKE,arenaWidthPx)
+                }
+            } else {
+                quakeCountdown -= dt
+                if (quakeCountdown<=0 && recovery.begin(HazardKind.QUAKE)) quakeSpec=QuakeSpec.forLevel(n)
             }
         }
     }
