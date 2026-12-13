@@ -8,17 +8,17 @@ enum class Phase { READY, PLAYING, PAUSED, COMPLETE, GAME_OVER }
 
 data class Level(val number: Int, val theme: String, val objective: Objective, val target: Int,
                  val patterns: List<Pattern>) {
-    val spawnInterval = if (number <= 5) listOf(.75, .68, 1.06, 1.02, 1.00)[number - 1]
+    val spawnInterval = if (number <= 5) listOf(1.15, 1.10, 1.06, 1.02, 1.00)[number - 1]
         else max(0.48, 1.32 - min(number - 1, 12) * 0.065)
-    val recordSpeed = if (number == 1) 340.0 else if (number == 2) 380.0 else min(520.0, 205.0 + min(number - 1, 12) * 24.0)
-    val bossSpeed = if (number == 1) 160.0 else if (number == 2) 180.0 else min(270.0, 110.0 + min(number - 1, 12) * 13.0)
+    val recordSpeed = min(520.0, 205.0 + min(number - 1, 12) * 24.0)
+    val bossSpeed = min(270.0, 110.0 + min(number - 1, 12) * 13.0)
     val maximumRecords = if (number < 4) 1 else if (number < 12) 2 else 3
     val completionBonus = number * 100
     companion object {
         private fun row(n: Int, theme: String, objective: Objective, target: Int, vararg p: Pattern) = Level(n, theme, objective, target, p.toList())
         val all = listOf(
-            row(1,"Warm Up",Objective.CATCHES,6,Pattern.SINGLE,Pattern.ALTERNATING,Pattern.SWEEP),
-            row(2,"Warm Up",Objective.CATCHES,8,Pattern.ALTERNATING,Pattern.SINGLE,Pattern.SWEEP),
+            row(1,"Warm Up",Objective.CATCHES,10,Pattern.SINGLE,Pattern.ALTERNATING,Pattern.SWEEP),
+            row(2,"Warm Up",Objective.CATCHES,14,Pattern.ALTERNATING,Pattern.SINGLE,Pattern.SWEEP),
             row(3,"Warm Up",Objective.CATCHES,18,Pattern.ALTERNATING,Pattern.SWEEP,Pattern.SINGLE),
             row(4,"Finding the Beat",Objective.CATCHES,20,Pattern.ALTERNATING,Pattern.SWEEP),
             row(5,"Finding the Beat",Objective.CATCHES,24,Pattern.SWEEP,Pattern.STAGGERED),
@@ -116,13 +116,26 @@ class GameSession(val level: Level, val endless: Boolean = false, maximumLives: 
 }
 
 data class Record(var x: Double, var y: Double, var pending: Double = 0.0, var carried: Boolean = false,
-                  var targetX: Double = x, var launchX: Double = x, var flightAge: Double = 0.0,
-                  var releaseGrace: Double = 0.0)
+                  var releaseGrace: Double = 0.0, var wobblePhase: Double = 0.0, var spin: Double = 0.0,
+                  var telegraphAge: Double = 0.0, var fakeout: Boolean = false)
+object ArtworkMetrics {
+    fun birdScale(arenaWidthPx: Double, arenaHeightPx: Double, density: Double): Double {
+        val unitPoints=min(arenaWidthPx,arenaHeightPx)/density.coerceAtLeast(.1)
+        return density*min(1.25,max(.9,unitPoints/320))
+    }
+    const val birdBodyWidthPoints=104.0
+    const val birdBodyHeightPoints=70.0
+}
 class GameEngine(val session: GameSession) {
     val records = mutableListOf<Record>()
     var arenaHeightPx = 650.0
     var arenaWidthPx = 1200.0
     var bossHeightPx = 120.0
+    var pointPx = 1.0
+    var recordSizePx = 42.0
+    var catcherWidthPx = 154.0
+    var catcherHeightPx = 24.0
+    var reducedMotion = false
     private val spawner = SpawnDirector()
     var catcher = .5; private set
     var target = .5; private set
@@ -130,9 +143,12 @@ class GameEngine(val session: GameSession) {
     private var bossDirection = 1.0
     var birdX = -.2; private set
     var birdY = .65; private set
+    var birdSide = -1; private set
+    var birdAnimationTime = 0.0; private set
     var quake = 0.0; private set
     var hazardCue = ""; private set
-    private var spawnClock = 0.0
+    private var spawnClock = if (!session.endless && session.level.number <= 5) session.level.spawnInterval else 0.0
+    private var introRemaining = if (!session.endless && session.level.number <= 5) .20 else 1.35
     private var windCountdown = 6.0
     private var birdCountdown = 8.0
     private var quakeCountdown = 15.0
@@ -151,29 +167,35 @@ class GameEngine(val session: GameSession) {
     var birdCatches = 0; private set
     var quakeCatches = 0; private set
     init { session.start() }
-    fun move(x: Double) { target = x.coerceIn(.07,.93) }
+    val acceptingInput get() = session.phase == Phase.PLAYING && introRemaining <= 0
+    fun move(x: Double) {
+        val half=catcherWidthPx/(2*arenaWidthPx.coerceAtLeast(1.0))
+        target=x.coerceIn(half,1-half)
+    }
+    fun dragTo(x: Double) { if (acceptingInput) { move(x); catcher=target } }
     fun tick(dt: Double) {
         if (session.phase != Phase.PLAYING) return
         val step = dt.coerceIn(0.0,.1)
+        if (introRemaining > 0) { introRemaining -= step; return }
         session.advance(step)
         if (session.phase != Phase.PLAYING) return
         val speed = if (session.slowRemaining > 0) .62 else 1.0
         val gameStep = step * speed
         catcher += (target-catcher).coerceIn(-step*2.6,step*2.6)
         val bossSpeed = if (session.endless) 125.0 + min(12,(session.elapsed/15).toInt())*10 else session.level.bossSpeed
-        boss += bossDirection * bossSpeed / arenaWidthPx.coerceAtLeast(1.0) * gameStep
-        if (boss >= .95) { boss=.95; bossDirection = -1.0 }
-        if (boss <= .05) { boss=.05; bossDirection = 1.0 }
+        val rhythm=if (!session.endless && session.level.number <= 5) 1+.18*sin(session.elapsed*3) else 1.0
+        val bossLimit=bossHeightPx/(2*arenaWidthPx.coerceAtLeast(1.0))
+        boss += bossDirection * bossSpeed * pointPx * rhythm / arenaWidthPx.coerceAtLeast(1.0) * gameStep
+        if (boss >= 1-bossLimit) { boss=1-bossLimit; bossDirection = -1.0 }
+        if (boss <= bossLimit) { boss=bossLimit; bossDirection = 1.0 }
         updateHazards(step)
         spawnClock += gameStep
         val interval = if (session.endless) max(.38,1.25-min(12,(session.elapsed/15).toInt())*.065) else session.level.spawnInterval
         if (spawnClock >= interval) {
             spawnClock -= interval
-            val cap = if (session.endless) if (session.elapsed >= 90) 2 else 1 else session.level.maximumRecords
-            if (records.size < cap) spawner.next(session.level).take(cap-records.size).forEach {
-                val destination = (boss + (it.x-.5)*.8).coerceIn(.07,.93)
-                records.add(Record(boss, 1.0-bossHeightPx*.8/arenaHeightPx, it.delay + if (it.fakeout) .32 else 0.0,
-                    targetX = destination, launchX = boss))
+            spawner.next(session.level).forEach {
+                records.add(Record(it.x, recordOriginY(), .34+it.delay,
+                    wobblePhase = records.count { r -> r.pending <= 0 } * 1.7, fakeout=it.fakeout))
             }
         }
         val fall = if (session.endless) 230.0 + min(12,(session.elapsed/15).toInt())*24 else session.level.recordSpeed
@@ -182,31 +204,37 @@ class GameEngine(val session: GameSession) {
             val record = iterator.next()
             if (record.pending > 0) {
                 record.pending -= gameStep
-                if (record.pending <= 0) {
-                    record.x = boss; record.launchX = boss
-                    record.y = 1.0-bossHeightPx*.8/arenaHeightPx
-                }
+                record.telegraphAge += step
+                if (record.pending <= 0) record.y = recordOriginY()
                 continue
             }
             if (record.carried) continue
-            if (record.flightAge < .34) {
-                record.flightAge += gameStep
-                record.x = record.launchX + (record.targetX-record.launchX)*(record.flightAge/.34).coerceIn(0.0,1.0)
-            }
+            val previousY=record.y
             val releaseSpeed = if (record.releaseGrace > 0) .62 else 1.0
             record.releaseGrace = max(0.0,record.releaseGrace-gameStep)
-            record.y -= fall / arenaHeightPx.coerceAtLeast(1.0) * gameStep * releaseSpeed
+            record.y -= fall * pointPx / arenaHeightPx.coerceAtLeast(1.0) * gameStep * releaseSpeed
+            record.wobblePhase += gameStep*5.2
+            if (!reducedMotion) {
+                record.x += sin(record.wobblePhase)*.008*gameStep
+                record.spin -= 2*PI*gameStep/.64
+            }
             windSpec?.let { if (windElapsed in it.warning..it.warning+it.duration)
                 record.x = (record.x + WindSpec.step(it,record.y,gameStep)).coerceIn(.05,.95) }
-            if (record.y <= .12 && abs(record.x-catcher) <= .105) {
+            val paddleY=.72*catcherHeightPx/arenaHeightPx
+            val vertical=(recordSizePx+catcherHeightPx)/(2*arenaHeightPx)
+            val horizontal=(recordSizePx+catcherWidthPx)/(2*arenaWidthPx)
+            val caught=abs(record.x-catcher)<=horizontal &&
+                (abs(record.y-paddleY)<=vertical || (previousY-recordSizePx/(2*arenaHeightPx)>=paddleY+catcherHeightPx/(2*arenaHeightPx) && record.y-recordSizePx/(2*arenaHeightPx)<=paddleY+catcherHeightPx/(2*arenaHeightPx)))
+            if (caught) {
                 iterator.remove(); session.resolve(true)
                 windSpec?.let { if (windElapsed in it.warning..it.warning+it.duration) windCatches++ }
                 if (birdSpec != null) birdCatches++
                 quakeSpec?.let { if (quakeElapsed in it.warning..it.warning+it.duration) quakeCatches++ }
-            } else if (record.y < -.04) { iterator.remove(); session.resolve(false) }
+            } else if (record.y < -recordSizePx/(2*arenaHeightPx)) { iterator.remove(); session.resolve(false) }
             if (session.phase != Phase.PLAYING) break
         }
     }
+    fun recordOriginY(): Double = 1.0-(1.12*bossHeightPx+22.0*pointPx)/arenaHeightPx.coerceAtLeast(1.0)
     private fun updateHazards(dt: Double) {
         val n = session.level.number
         recovery.advance(dt)
@@ -229,6 +257,7 @@ class GameEngine(val session: GameSession) {
             val active=birdSpec
             if (active != null) {
                 birdElapsed += dt
+                birdAnimationTime += dt
                 val progress=(birdElapsed/active.duration).coerceIn(0.0,1.0)
                 birdX=active.x(birdElapsed); birdY=active.y(birdElapsed)
                 hazardCue="BIRD!"
@@ -237,12 +266,12 @@ class GameEngine(val session: GameSession) {
                     val near=records.filter { hypot((it.x-birdX)*arenaWidthPx,(it.y-birdY)*arenaHeightPx)<=arenaWidthPx*.18 }
                         .minByOrNull { abs(it.y-birdY) }
                     if (near != null) {
-                        if (active.carry && abs(near.x-birdX)*arenaWidthPx<70) { near.carried=true; carried=near }
+                        if (active.carry && abs(near.x-birdX)*arenaWidthPx<70*pointPx) { near.carried=true; carried=near }
                         else if (!active.carry) near.x=(near.x-active.side*active.redirect).coerceIn(.05,.95)
                     }
                 }
                 carried?.let {
-                    it.x=birdX; it.y=birdY-30/arenaHeightPx
+                    it.x=birdX; it.y=birdY-30*pointPx/arenaHeightPx
                     if (progress>=.55) { it.carried=false; it.releaseGrace=.65; carried=null }
                 }
                 if (progress>=1) {
@@ -254,6 +283,7 @@ class GameEngine(val session: GameSession) {
                 birdCountdown -= dt
                 if (birdCountdown<=0 && recovery.begin(HazardKind.BIRD)) {
                     birdSpec=birdDirector.next(n); birdDidInteract=false
+                    birdSide=birdSpec?.side ?: -1; birdAnimationTime=0.0
                 }
             }
         }

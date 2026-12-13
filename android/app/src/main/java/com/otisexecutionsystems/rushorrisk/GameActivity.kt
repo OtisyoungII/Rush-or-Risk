@@ -53,6 +53,10 @@ class GameActivity : Activity() {
         private var engine: GameEngine? = null
         private var selectedLevel = 1
         private var lastFrame = 0L
+        private var dragStartX = 0f
+        private var catcherStartX = .5
+        private var dragActive = false
+        private var dragMoved = false
         private var endRecorded = false
         private var qualification = false
         private var lastQualificationCue = ""
@@ -74,7 +78,7 @@ class GameActivity : Activity() {
         private val endlessUnlocked get() = prefs.getBoolean("completed20",false)
         init { isFocusable = true; requestFocus(); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
             contentDescription = "Rush or Risk game. Touch to move the catcher. Use Back to pause.";
-            listOf("rushorriskhome","homescreen","backdrop","bossguy","records","arcadecatcher","arcadebirdbody","arcadebirdwing","bomb").forEach { name ->
+            listOf("rushorriskhome","homescreen","backdrop","bossguy","records","arcadecatcher","arcadebirdbody","arcadebirdwing").forEach { name ->
             try { assets.open("art/$name.png").use { art[name] = BitmapFactory.decodeStream(it) } } catch (_: Exception) {}
         } }
         private fun fill(c: Canvas,color: Int) { c.drawColor(color) }
@@ -95,6 +99,22 @@ class GameActivity : Activity() {
             paint.typeface=Typeface.create("sans-serif",Typeface.BOLD); paint.textSize=desired
             val fit=min(desired,desired*(w-16f)/paint.measureText(label).coerceAtLeast(1f))
             text(c,label,x+w/2,y+h*.64f,fit.coerceAtLeast(12f),if (enabled) Color.WHITE else Color.LTGRAY,true,true)
+        }
+        private fun drawBirdWing(c: Canvas,scale: Float,anchorX: Float,anchorY: Float,width: Float,height: Float,angle: Float,alpha: Int) {
+            c.save()
+            c.rotate(angle,anchorX*scale,anchorY*scale)
+            image(c,"arcadebirdwing",(anchorX-width*.18f)*scale,(anchorY-height*.45f)*scale,width*scale,height*scale,alpha)
+            c.restore()
+        }
+        private fun drawBird(c: Canvas,e: GameEngine,w: Float,top: Float,arena: Float) {
+            val scale=ArtworkMetrics.birdScale(w.toDouble(),arena.toDouble(),resources.displayMetrics.density.toDouble()).toFloat()
+            val x=w*e.birdX.toFloat(); val y=top+arena*(1-e.birdY).toFloat()
+            c.save(); c.translate(x,y); c.scale(if(e.birdSide<0) 1f else -1f,1f)
+            val flap=sin(e.birdAnimationTime*2*PI/.24).toFloat()*25f
+            drawBirdWing(c,scale,-10f,-5f,70f,46f,flap,184)
+            image(c,"arcadebirdbody",-52f*scale,-35f*scale,104f*scale,70f*scale)
+            drawBirdWing(c,scale,-8f,-2f,72f,48f,-flap,255)
+            c.restore()
         }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
@@ -168,18 +188,32 @@ class GameActivity : Activity() {
             if (qualification) text(c,"DEBUG QUALIFICATION",12f,h-18f,(h*.022f).coerceIn(12f,20f),Color.WHITE)
             e.arenaHeightPx = arena.toDouble()
             e.arenaWidthPx = w.toDouble()
-            val bossW=(h*.19f).coerceIn(75f,220f); e.bossHeightPx=(bossW*.85f).toDouble()
-            image(c,"bossguy",w*(e.boss+e.quake).toFloat()-bossW/2,top,bossW,bossW*.85f)
-            for (r in e.records) if (r.pending<=0) { val size=(arena*.09f).coerceIn(28f,90f); image(c,"records",w*r.x.toFloat()-size/2,top+arena*(1-r.y).toFloat()-size/2,size,size) }
-            val catchW=(w*.17f).coerceIn(90f,300f); val catchH=(arena*.13f).coerceIn(28f,100f)
-            image(c,"arcadecatcher",w*e.catcher.toFloat()-catchW/2,bottom-catchH,catchW,catchH)
-            if (s.shield) { paint.color=cyan; paint.style=Paint.Style.STROKE; paint.strokeWidth=3f; c.drawRoundRect(RectF(w*e.catcher.toFloat()-catchW/2,bottom-catchH,w*e.catcher.toFloat()+catchW/2,bottom),12f,12f,paint); paint.style=Paint.Style.FILL }
-            if (e.birdX >= 0) {
-                val birdY=top+arena*(1-e.birdY).toFloat()
-                image(c,"arcadebirdwing",w*e.birdX.toFloat()-48f,birdY-22f,42f,35f)
-                image(c,"arcadebirdbody",w*e.birdX.toFloat()-35f,birdY-25f,70f,50f)
-                image(c,"arcadebirdwing",w*e.birdX.toFloat()+6f,birdY-22f,42f,35f)
+            val density=resources.displayMetrics.density
+            val unit=min(w,arena)
+            val bossW=unit*.19f; e.bossHeightPx=bossW.toDouble(); e.pointPx=density.toDouble()
+            val bossTop=top+bossW*.12f
+            image(c,"bossguy",w*(e.boss+e.quake).toFloat()-bossW/2,bossTop,bossW,bossW)
+            for (r in e.records) if(r.pending>0 && r.telegraphAge<.3) {
+                val fraction=(r.telegraphAge/.3).toFloat()
+                paint.color=if(r.fakeout) Color.rgb(255,80,190) else gold
+                paint.alpha=((1-fraction)*255).toInt().coerceIn(0,255)
+                paint.style=Paint.Style.STROKE; paint.strokeWidth=3f*density
+                c.drawCircle(w*r.x.toFloat(),top+bossW*1.12f+18f*density,(13f+10.4f*fraction)*density,paint)
+                paint.style=Paint.Style.FILL; paint.alpha=255
             }
+            val recordSize=42f*density; e.recordSizePx=recordSize.toDouble()
+            for (r in e.records) if (r.pending<=0) {
+                val rx=w*r.x.toFloat(); val ry=top+arena*(1-r.y).toFloat()
+                c.save(); c.rotate(Math.toDegrees(r.spin).toFloat(),rx,ry)
+                image(c,"records",rx-recordSize/2,ry-recordSize/2,recordSize,recordSize)
+                c.restore()
+            }
+            val catchW=min(154f*density,w*.23f); val catchH=max(24f*density,unit*.08f)
+            e.catcherWidthPx=catchW.toDouble(); e.catcherHeightPx=catchH.toDouble()
+            val catchBottom=bottom-catchH*.22f
+            image(c,"arcadecatcher",w*e.catcher.toFloat()-catchW/2,catchBottom-catchH,catchW,catchH)
+            if (s.shield) { paint.color=cyan; paint.style=Paint.Style.STROKE; paint.strokeWidth=3f; c.drawRoundRect(RectF(w*e.catcher.toFloat()-catchW/2,catchBottom-catchH,w*e.catcher.toFloat()+catchW/2,catchBottom),12f,12f,paint); paint.style=Paint.Style.FILL }
+            if (e.birdX >= 0) drawBird(c,e,w,top,arena)
             if (e.hazardCue.isNotBlank()) text(c,e.hazardCue,w*.5f,h*.43f,24f,gold,true,true)
             if (s.powerCue.isNotBlank()) text(c,s.powerCue,w*.5f,h*.58f,21f,cyan,true,true)
             if (s.phase != Phase.PLAYING) {
@@ -293,7 +327,7 @@ class GameActivity : Activity() {
         override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider = accessibilityNodes
         override fun performClick(): Boolean { super.performClick(); return true }
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            if (event.action != MotionEvent.ACTION_DOWN && event.action != MotionEvent.ACTION_MOVE) return true
+            if (event.action !in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP,MotionEvent.ACTION_CANCEL)) return true
             val x=event.x; val y=event.y; val w=width.toFloat(); val h=height.toFloat()
             if (screen=="home" && event.action==MotionEvent.ACTION_DOWN) {
                 val bh=max(minimumTouch,h*.07f); val bw=min(w*.36f,h*.45f)
@@ -314,8 +348,18 @@ class GameActivity : Activity() {
             } else if (screen=="game") {
                 val s=engine?.session ?: return true
                 if (s.phase==Phase.PLAYING) {
-                    if (event.action==MotionEvent.ACTION_DOWN && x>=w-minimumTouch-10f && y <= max(minimumTouch,h*.16f)) { s.pause(); pauseMusic() }
-                    else engine?.move((x/w).toDouble())
+                    if (event.action==MotionEvent.ACTION_DOWN && x>=w-minimumTouch-10f && y <= max(minimumTouch,h*.16f)) { s.pause(); pauseMusic(); dragActive=false }
+                    else if (event.action==MotionEvent.ACTION_DOWN && engine?.acceptingInput==true && y>h*.16f) {
+                        dragStartX=x; catcherStartX=engine?.catcher ?: .5; dragActive=true; dragMoved=false
+                    } else if (event.action==MotionEvent.ACTION_MOVE && dragActive) {
+                        if (abs(x-dragStartX)>5f) dragMoved=true
+                        engine?.dragTo(catcherStartX+(x-dragStartX)/w)
+                    } else if (event.action==MotionEvent.ACTION_UP && dragActive) {
+                        if (!dragMoved) engine?.move((x/w).toDouble())
+                        dragActive=false
+                    } else if (event.action==MotionEvent.ACTION_CANCEL) {
+                        dragActive=false; s.pause(); pauseMusic()
+                    }
                 }
                 else if (event.action==MotionEvent.ACTION_DOWN) {
                     val bw=min(w*.27f,230f)

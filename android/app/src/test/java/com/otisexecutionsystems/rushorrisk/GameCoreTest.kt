@@ -4,8 +4,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GameCoreTest {
-    @Test fun androidReplayFixturesMatchApprovedOpeningPace() {
-        val lines = javaClass.getResourceAsStream("/android-replay-v2.csv")!!.bufferedReader().readLines().drop(1)
+    @Test fun replayFixturesMatchIPhoneScoring() {
+        val lines = javaClass.getResourceAsStream("/ios-replay-v1.csv")!!.bufferedReader().readLines().drop(1)
         for (line in lines) {
             val f=line.split(','); val s=GameSession(Level.get(f[1].toInt()),f[0]=="endless"); s.start()
             for (action in f[2]) s.resolve(action=='C')
@@ -18,7 +18,7 @@ class GameCoreTest {
     }
     @Test fun allTwentyLevelDefinitionsMatchGoldenFixture() {
         assertEquals(20,Level.all.size)
-        val lines=javaClass.getResourceAsStream("/android-levels-v2.csv")!!.bufferedReader().readLines().drop(1)
+        val lines=javaClass.getResourceAsStream("/ios-levels-v1.csv")!!.bufferedReader().readLines().drop(1)
         for (line in lines) {
             val f=line.split(','); val level=Level.get(f[0].toInt())
             assertEquals(line,f[1].toInt(),level.target)
@@ -40,9 +40,9 @@ class GameCoreTest {
         assertEquals(Phase.PLAYING,s.phase)
         assertEquals(130,s.score)
         val opening=GameSession(Level.get(1)); opening.start()
-        repeat(6) { opening.resolve(true) }
+        repeat(10) { opening.resolve(true) }
         assertEquals(Phase.COMPLETE,opening.phase)
-        assertEquals(210,opening.score)
+        assertEquals(280,opening.score)
     }
     @Test fun shieldAbsorbsMissAndSlowMotionExpires() {
         val s=GameSession(Level.get(6)); s.start()
@@ -66,15 +66,65 @@ class GameCoreTest {
         assertEquals(listOf(Spawn(.28),Spawn(.72,.16)),d.next(l))
         assertEquals(listOf(Spawn(.35),Spawn(.65,.28)),d.next(l))
     }
-    @Test fun throwingStartsAtTheCharacterAndRespectsRecordLimit() {
+    @Test fun recordsSpawnAtPatternXBelowUpperHorizonWithoutHoming() {
         val engine=GameEngine(GameSession(Level.get(1)))
-        engine.arenaWidthPx=1500.0; engine.arenaHeightPx=600.0; engine.bossHeightPx=100.0
+        engine.arenaWidthPx=1500.0; engine.arenaHeightPx=600.0; engine.bossHeightPx=114.0
         repeat(8) { engine.tick(.1) }
         assertEquals(1,engine.records.size)
         val record=engine.records.first()
-        assertEquals(engine.boss,record.launchX,.001)
-        assertTrue(record.y<.85)
-        assertTrue(record.y>.70)
+        assertEquals(.5,record.x,.002)
+        assertEquals(1-(1.12*114+22)/600,engine.recordOriginY(),.0001)
+        engine.pointPx=2.0
+        assertEquals(1-(1.12*114+44)/600,engine.recordOriginY(),.0001)
+        engine.pointPx=1.0
+        assertTrue(record.y<engine.recordOriginY())
+        engine.move(.9)
+        val initialX=record.x
+        repeat(5) { engine.tick(.1) }
+        assertEquals("catcher position must not steer records",initialX,record.x,.01)
+        assertTrue(record.y<engine.recordOriginY()-.1)
+    }
+    @Test fun alternatingPatternAndFallSpeedMatchIPhoneNormalizedCoordinates() {
+        val engine=GameEngine(GameSession(Level.get(2)))
+        engine.arenaWidthPx=1500.0; engine.arenaHeightPx=600.0; engine.bossHeightPx=114.0
+        engine.recordSizePx=84.0; engine.catcherWidthPx=300.0; engine.catcherHeightPx=48.0
+        repeat(6) { engine.tick(.1) }
+        val first=engine.records.first()
+        assertEquals(.22,first.x,.0001)
+        assertEquals(1-(1.12*114+22)/600,first.y,.0001)
+        val bossX=engine.boss
+        engine.move(.9)
+        engine.tick(.1)
+        assertTrue("pattern position is independent of character",kotlin.math.abs(first.x-bossX)>.1)
+        assertEquals(.22,first.x,.001)
+        assertEquals(engine.recordOriginY()-229.0/600*.1,first.y,.0001)
+        val scaled=GameEngine(GameSession(Level.get(2)))
+        scaled.arenaWidthPx=1500.0; scaled.arenaHeightPx=600.0; scaled.bossHeightPx=114.0; scaled.pointPx=2.0
+        repeat(6) { scaled.tick(.1) }
+        val scaledRecord=scaled.records.first()
+        assertEquals(1-(1.12*114+44)/600,scaledRecord.y,.0001)
+        scaled.tick(.1)
+        assertEquals(scaled.recordOriginY()-229.0*2/600*.1,scaledRecord.y,.0001)
+    }
+    @Test fun birdUsesIPhonePointDimensionsOnPhoneAndTablet() {
+        for ((width,height,density) in listOf(Triple(1523.0,600.0,2.0),Triple(2400.0,1400.0,2.0))) {
+            val scale=ArtworkMetrics.birdScale(width,height,density)
+            val bodyWidth=ArtworkMetrics.birdBodyWidthPoints*scale
+            val bodyHeight=ArtworkMetrics.birdBodyHeightPoints*scale
+            assertEquals(104.0/70.0,bodyWidth/bodyHeight,.0001)
+            assertTrue(bodyWidth>140.0)
+            assertTrue(bodyWidth<width*.25)
+        }
+    }
+    @Test fun dragMovesCatcherImmediatelyWhileTapUsesIPhoneTargetSpeed() {
+        val engine=GameEngine(GameSession(Level.get(1)))
+        engine.arenaWidthPx=1500.0; engine.catcherWidthPx=300.0
+        repeat(3) { engine.tick(.1) }
+        engine.dragTo(.7)
+        assertEquals(.7,engine.catcher,.0001)
+        engine.move(.2)
+        engine.tick(.1)
+        assertEquals(.44,engine.catcher,.0001)
     }
     @Test fun seededHazardsMatchSourceSafetyBounds() {
         assertFalse(WindSpec.enabled(4)); assertTrue(WindSpec.enabled(5))

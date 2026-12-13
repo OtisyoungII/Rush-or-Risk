@@ -39,19 +39,22 @@ class PhysicalParityTest {
         }
     }
 
-    @Test fun openingThrowStartsAtCharacterAndCatches() {
+    @Test fun openingRecordDropsFromPatternAtHorizonAndCatches() {
         val session = GameSession(Level.get(1))
         val engine = GameEngine(session)
         engine.arenaHeightPx = 600.0
         engine.arenaWidthPx = 1500.0
-        engine.bossHeightPx = 100.0
+        engine.bossHeightPx = 114.0
+        engine.recordSizePx = 84.0
+        engine.catcherWidthPx = 300.0
+        engine.catcherHeightPx = 48.0
         repeat(8) { engine.tick(.1) }
         assertTrue(engine.records.isNotEmpty())
         val first = engine.records.first()
-        assertEquals(engine.boss, first.launchX, .001)
-        assertTrue("record starts below character head", first.y < .85)
-        engine.move(first.targetX)
-        repeat(20) { engine.tick(.1) }
+        assertEquals("pattern X is independent of character", .5, first.x, .002)
+        assertTrue("record starts below upper horizon", first.y < .8)
+        engine.move(.5)
+        repeat(30) { engine.tick(.1) }
         assertTrue("catch mechanic scored", session.caught > 0)
     }
 

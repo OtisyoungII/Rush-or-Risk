@@ -7,9 +7,10 @@ The planned Google Play offer is a $3.99 one-time paid download with no advertis
 ## Parity reference
 
 - `LevelDefinition.swift`, `SpawnDirector.swift`, `GameDifficulty.swift`, `ScoreManager.swift`, `GameSession.swift`, `HazardSystem.swift`, `ChallengeDirector.swift`, `GameScene.swift`, and `ArcadeGameCenter.swift` in the iOS project.
-- All 20 stage definitions are checked against `android-levels-v2.csv`. Stages 1 and 2 intentionally differ from iOS: after owner feedback from the physical phone, they require 6 and 8 catches with faster throws. The remaining targets and scoring rules follow the iOS source.
-- `ios-replay-v1.csv` preserves the original iOS scoring replay; `android-replay-v2.csv` exercises the approved Android opening tune plus shared shield, slow motion, and Endless rules. Both fixtures remain available for cross-platform review without changing the Apple release branch.
-- Records now launch visibly from the character's hands and travel toward the pattern destination, following owner feedback from the physical phone. This is an intentional Android feel correction awaiting side by side acceptance.
+- All 20 stage definitions are checked against `ios-levels-v1.csv`. Stages 1 and 2 use the iPhone's 10 and 14 catch targets and original speeds. `ios-replay-v1.csv` checks scoring, Shield, Slow Motion, and Endless rules.
+- Records appear at the pattern's normalized X position near the upper arena horizon after the same 0.34-second warning as iPhone. They fall vertically with the iPhone's small wobble, rotation, and conditional wind drift; no player tracking exists. The character's horizontal position does not set record X.
+- `DroppinBombs.swift` is an inactive iPhone compatibility shim. Neither active iPhone `GameScene.swift` nor Android gameplay spawns bombs. The Bomb PNG remains untouched in source assets; Android does not load it for gameplay.
+- The bird uses the original 104×70-point body and 70×46/72×48-point wing layout, scaled by Android density and the iPhone's arena rule. Touch drag now moves relative to the initial catcher position; a tap moves toward its target at the iPhone speed.
 - Catches score `10 × min(5, 1 + streak / 8)` after the streak increments. A miss breaks the streak and costs one life unless shield is active. Shield arrives every tenth catch if absent; every fifteenth catch starts five seconds of 0.62x gameplay speed. Perfect stage completion adds 50% of that stage's bonus.
 - Endless unlocks after stage 20. Local progress and best scores use Android private preferences. Campaign total counts sequential completed stages only.
 - The game copies the iOS repository's original PNG and WAV files into `app/src/main/assets`; Android uses the home art, backdrop, character, record, catcher, bird, and both music loops. AvenirNext is an Apple system font in the iOS code, not a bundled font; Android currently uses its system sans serif. The repository has no standalone license or asset attribution file, so owner confirmation of artwork/music rights for Google Play is outstanding.
@@ -20,7 +21,7 @@ The planned Google Play offer is a $3.99 one-time paid download with no advertis
 
 ## Physical qualification
 
-The approved Motorola moto g play (2023), Android 13/API 33, ran the API 36 target debug APK. See `PHYSICAL_QUALIFICATION.md` for the build hash, automated results, observed stage 20 hazard run, and acceptance gaps. Debug qualification runs are visibly marked and do not write campaign progress.
+The approved Motorola moto g play (2023), Android 13/API 33, ran the API 36 target debug APK. `PHYSICAL_QUALIFICATION.md` records the earlier baseline; `IOS_PARITY_AUDIT.md` records the source-based corrections and new physical evidence. Debug qualification runs are visibly marked and do not write campaign progress.
 
 ## Remaining engineering qualification
 

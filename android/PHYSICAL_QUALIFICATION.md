@@ -1,5 +1,7 @@
 # Physical qualification — 2026-12-12
 
+Historical baseline for commit `5a03cfc`. Its character-origin records and Android-specific opening pace were superseded by the iPhone parity correction documented in `IOS_PARITY_AUDIT.md`.
+
 ## Device and package
 
 - ADB listed one physical device, Motorola moto g play (2023), serial `ZY22JMDHLS`, Android 13/API 33. The owner approved installation. No tablet was connected.
