@@ -1,0 +1,4 @@
+mode,level,actions,score,lives,phase,shield,slowSeconds
+stage,1,CCCCCCCCCC,280,3,COMPLETE,true,0
+stage,6,CCCCCCCCCCMCCCCC,180,3,PLAYING,false,5
+endless,20,CCCCCCCCCCMMMM,130,0,GAME_OVER,false,0
